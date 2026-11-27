@@ -1,0 +1,11 @@
+/* GitX Web 版微调：桌面端用 -webkit-app-region 拖窗口，
+   浏览器里没有原生标题栏，统一放开点击区域。 */
+.topbar {
+  -webkit-app-region: no-drag !important;
+}
+
+/* 关于面板里的长段说明在窄屏下不要挤成一团 */
+.advanced-body code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
