@@ -735,8 +735,8 @@ const I18N = {
     'filter.root': '根目录',
     'stat.count': '{n} 张',
     'stat.selected': '已选 {sel} / 共 {total} 张',
-    'toolbar.paste': '粘贴上传',
-    'toolbar.pasteTip': '把剪贴板里的图片直接上传 (Ctrl+V)',
+    'toolbar.paste': '刷新显示',
+    'toolbar.pasteTip': '重新渲染当前页的缩略图片（重新加载图片）',
 
     'page.prev': '上一页',
     'page.next': '下一页',
@@ -1025,8 +1025,8 @@ const I18N = {
     'filter.root': 'Root',
     'stat.count': '{n} images',
     'stat.selected': '{sel} selected / {total} total',
-    'toolbar.paste': 'Paste',
-    'toolbar.pasteTip': 'Upload the image in your clipboard (Ctrl+V)',
+    'toolbar.paste': 'Refresh view',
+    'toolbar.pasteTip': 'Re-render and reload the thumbnails on this page',
 
     'page.prev': 'Previous',
     'page.next': 'Next',
@@ -2195,7 +2195,10 @@ function renderGrid() {
   for (const entry of pageCache.values()) {
     for (const c of entry.cards) {
       const im = c.querySelector('img');
-      if (im && im.getAttribute('src')) loadedSrc.set(c.dataset.path, im.getAttribute('src'));
+      // 只复用真正加载成功的 src；失败的 src 搬过来会立刻显示破图
+      if (im && im.getAttribute('src') && im.classList.contains('loaded')) {
+        loadedSrc.set(c.dataset.path, im.getAttribute('src'));
+      }
     }
   }
 
@@ -2211,6 +2214,8 @@ function renderGrid() {
       im.src = reuse;               // 直接命中浏览器图片缓存
       im.classList.add('loaded');
       im.dataset.warmed = '1';      // 标记已加载，observeLazyImages 不用再管它
+      const fb = card.querySelector('.thumb-fallback');
+      if (fb) fb.classList.remove('show');
     }
     cards.push(card);
     frag.appendChild(card);
@@ -2231,6 +2236,17 @@ function renderGrid() {
   renderSelBar();
   // 需求 6：新构建的页也要按当前窗口重算尺寸
   applyGridMetrics();
+}
+
+/* 顶部「刷新显示」：丢掉页面节点缓存和待加载队列，强制重建当前页卡片，
+   让每张缩略图重新走一遍加载流程（原来因 CDN 超时被藏起来的图会恢复）。 */
+function refreshThumbnails() {
+  if (!state.config || !state.config.owner) return;
+  invalidatePageCache();
+  loadQueue.length = 0;
+  pendingImgs.clear();
+  renderGrid();
+  setStatusKey('status.ready');
 }
 
 /* ==========================================================================
@@ -2593,56 +2609,75 @@ function startLoad(img) {
 
   loading++;
   let settled = false;
+  let rawTried = false;
+  let loadTimer = null;
+
+  const clearTimer = () => {
+    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+  };
 
   const finish = () => {
     if (settled) return;
     settled = true;
+    clearTimer();
     img.dataset.loading = '0';
-    if (loadGuard) clearTimeout(loadGuard);
     loading--;
     pumpLoadQueue();
   };
 
-  const showFallback = () => {
-    img.style.display = 'none';
-    const fb = img.parentElement && img.parentElement.querySelector('.thumb-fallback');
-    if (fb) fb.style.zIndex = '1';
+  const fbOf = () => img.parentElement && img.parentElement.querySelector('.thumb-fallback');
+
+  const hideFallback = () => {
+    img.style.display = '';
+    const fb = fbOf();
+    if (fb) fb.classList.remove('show');
   };
 
-  /* 兜底：网络卡死（半开连接、CDN 无响应）时 load/error 可能永远不触发。
-     没有这个守卫，一个卡住的请求就会永久占住一个并发槽位；卡住 6 个，
-     整个网格就再也不加载新图了 —— 表现为「滚到某处之后下面的图一直是灰的」。
-     8 秒后强制放行，图先留占位。 */
-  const loadGuard = setTimeout(() => {
-    if (settled) return;
-    showFallback();
-    finish();
-  }, 8000);
+  const showFallback = () => {
+    img.style.display = 'none';
+    const fb = fbOf();
+    if (fb) fb.classList.add('show');
+  };
 
-  img.addEventListener('load', () => {
+  const onLoad = () => {
+    if (settled) return;
+    hideFallback();
     img.classList.add('loaded');
     finish();
-  }, { once: true });
+  };
 
-  img.addEventListener('error', () => {
-    // CDN 挂了回退到 raw 链接；raw 也失败就把图藏起来，留文件名占位
-    if (!img.dataset.retried) {
-      img.dataset.retried = '1';
-      const fallback = toRawFallback(src);
-      if (fallback && fallback !== src) {
-        img.addEventListener('error', () => { showFallback(); finish(); }, { once: true });
-        img.addEventListener('load', () => {
-          img.classList.add('loaded');
-          finish();
-        }, { once: true });
-        img.src = fallback;
-        return;
-      }
+  /* CDN 超时/失败不是终点：换 raw.githubusercontent.com 再试一次。
+     旧实现 8 秒后直接把图 display:none，即使图片后来加载完也永远藏着 ——
+     这正是「缩略图一张都不显示」的原因。现在超时只切换源，不判处失败。 */
+  const switchToRaw = () => {
+    if (settled || rawTried) return;
+    const fallback = toRawFallback(src);
+    if (!fallback || fallback === src) {
+      showFallback();
+      finish();
+      return;
     }
+    rawTried = true;
+    img.dataset.retried = '1';
+    clearTimer();
+    // raw 大图可能更慢，给 15 秒；超时才真正留占位
+    loadTimer = setTimeout(() => { showFallback(); finish(); }, 15000);
+    img.src = fallback;
+  };
+
+  const onError = () => {
+    if (settled) return;
+    if (!rawTried) { switchToRaw(); return; }
     showFallback();
     finish();
-  }, { once: true });
+  };
 
+  img.onload = onLoad;
+  img.onerror = onError;
+
+  /* CDN 4 秒没结果就切 raw。gcore.jsdelivr 对几 MB 的图经常要 8 秒以上，
+     一直等只会让网格长时间空白。 */
+  loadTimer = setTimeout(() => { if (!settled && !rawTried) switchToRaw(); }, 4000);
   img.src = src;
 }
 
@@ -2662,8 +2697,13 @@ function observeLazyImages() {
     { root: el.content, rootMargin: '240px' }
   );
 
-  // 已预热（复用了旧节点 src）的图不需要再观察
-  el.grid.querySelectorAll('img[data-src]:not([src])').forEach((img) => imgObserver.observe(img));
+  // 已预热（复用了旧节点 src）的图不需要再观察。
+  // 同时直接入队一次：IntersectionObserver 在某些布局下回调时机不稳定，
+  // 只靠它会出现「卡片可见但 src 一直没赋值、只看到文件名」的情况。
+  el.grid.querySelectorAll('img[data-src]:not([src])').forEach((img) => {
+    imgObserver.observe(img);
+    enqueueLoad(img);
+  });
 }
 
 /* 1.3.0 需求 5：原来这里有一整套「滚到边界橡皮筋回弹」的实现
@@ -3358,6 +3398,11 @@ function hideContextMenu() {
    只保留「复制链接 / 打开原图」两个必要操作。
    ========================================================================== */
 let lightboxIndex = -1;
+let lbTimer = null;
+
+function clearLbTimer() {
+  if (lbTimer) { clearTimeout(lbTimer); lbTimer = null; }
+}
 
 function isLightboxOpen() {
   return Boolean(el.lightbox) && !el.lightbox.hidden;
@@ -3372,26 +3417,41 @@ function renderLightbox() {
   const img = currentLightboxImg();
   if (!img) { closeLightbox(); return; }
 
+  clearLbTimer();
+
+  const showFail = () => {
+    el.lbImg.style.display = 'none';
+    el.lbFallback.hidden = false;
+    el.lbFallback.textContent = t('img.loadFail');
+  };
+
+  /* 与缩略图同一策略：CDN 失败或 5 秒没结果就换 raw 源。
+     大图在 gcore.jsdelivr 上经常十几秒才响应，只等 error 事件会一直黑屏。 */
+  const useRaw = () => {
+    clearLbTimer();
+    const raw = toRawFallback(img.url);
+    if (!raw || el.lbImg.src === raw) return false;
+    el.lbImg.src = raw;
+    lbTimer = setTimeout(showFail, 15000);
+    return true;
+  };
+
   el.lbImg.onload = () => {
+    clearLbTimer();
     el.lbImg.style.display = '';
     el.lbFallback.hidden = true;
   };
   el.lbImg.onerror = () => {
-    /* jsDelivr 偶发失败时回退到 raw.githubusercontent（与网格卡片同一策略） */
-    const raw = toRawFallback(img.url);
-    if (raw && el.lbImg.src !== raw) {
-      el.lbImg.src = raw;
-      return;
-    }
-    el.lbImg.style.display = 'none';
-    el.lbFallback.hidden = false;
-    el.lbFallback.textContent = t('img.loadFail');
+    if (useRaw()) return;
+    clearLbTimer();
+    showFail();
   };
 
   el.lbImg.style.display = '';
   el.lbFallback.hidden = true;
   el.lbImg.alt = '';
   el.lbImg.src = img.url;
+  lbTimer = setTimeout(() => { if (!useRaw()) showFail(); }, 5000);
 
   const single = state.view.length <= 1;
   el.lbPrev.hidden = single;
@@ -3416,6 +3476,7 @@ function closeLightbox() {
   document.body.style.overflow = '';
   el.lbImg.onload = null;
   el.lbImg.onerror = null;
+  clearLbTimer();
   el.lbImg.removeAttribute('src');
   lightboxIndex = -1;
 }
@@ -3778,7 +3839,7 @@ function setupEvents() {
     }
   });
 
-  el.btnPaste.addEventListener('click', uploadFromClipboard);
+  el.btnPaste.addEventListener('click', refreshThumbnails);
 
   // 搜索
   const onSearch = debounce(() => {

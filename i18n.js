@@ -30,8 +30,8 @@ const I18N = {
     'filter.root': '根目录',
     'stat.count': '{n} 张',
     'stat.selected': '已选 {sel} / 共 {total} 张',
-    'toolbar.paste': '粘贴上传',
-    'toolbar.pasteTip': '把剪贴板里的图片直接上传 (Ctrl+V)',
+    'toolbar.paste': '刷新显示',
+    'toolbar.pasteTip': '重新渲染当前页的缩略图片（重新加载图片）',
 
     'page.prev': '上一页',
     'page.next': '下一页',
@@ -320,8 +320,8 @@ const I18N = {
     'filter.root': 'Root',
     'stat.count': '{n} images',
     'stat.selected': '{sel} selected / {total} total',
-    'toolbar.paste': 'Paste',
-    'toolbar.pasteTip': 'Upload the image in your clipboard (Ctrl+V)',
+    'toolbar.paste': 'Refresh view',
+    'toolbar.pasteTip': 'Re-render and reload the thumbnails on this page',
 
     'page.prev': 'Previous',
     'page.next': 'Next',
