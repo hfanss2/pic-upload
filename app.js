@@ -68,12 +68,22 @@ const el = {
   repoChip: $('repoChip'),
   repoText: $('repoText'),
   netDot: $('netDot'),
+  netDotMobile: $('netDotMobile'),
+  mobileRepoText: $('mobileRepoText'),
 
   langSwitch: $('langSwitch'),
+  themeSwitchMobile: $('themeSwitchMobile'),
   btnTheme: $('btnTheme'),
   btnSync: $('btnSync'),
   btnSettings: $('btnSettings'),
   btnUpload: $('btnUpload'),
+
+  // 移动端专用控件
+  topbarMenu: $('topbarMenu'),
+  btnMobileMenu: $('btnMobileMenu'),
+  btnRefreshTop: $('btnRefreshTop'),
+  mobileRepo: $('mobileRepo'),
+  dirSelectMobile: $('dirSelectMobile'),
 
   searchInput: $('searchInput'),
   searchClear: $('searchClear'),
@@ -104,10 +114,12 @@ const el = {
   // 分页条
   pager: $('pager'),
   pagerInfo: $('pagerInfo'),
+  pagerInfoM: $('pagerInfoM'),
   pagerWarn: $('pagerWarn'),
   btnPrev: $('btnPrevPage'),
   btnNext: $('btnNextPage'),
   pageSizeSwitch: $('pageSizeSwitch'),
+  pageSizeSelectMobile: $('pageSizeSelectMobile'),
 
   progressWrap: $('progressWrap'),
   progressLabel: $('progressLabel'),
@@ -121,13 +133,11 @@ const el = {
   drawerClose: $('drawerClose'),
   inpRepo: $('inpRepo'),
   inpBranch: $('inpBranch'),
-  inpBasePath: $('inpBasePath'),
   inpToken: $('inpToken'),
   btnToggleToken: $('btnToggleToken'),
   tokenState: $('tokenState'),
   selCdn: $('selCdn'),
   selFormat: $('selFormat'),
-  inpPageSize: $('inpPageSize'),
   selRename: $('selRename'),
   selLang: $('selLang'),
   selTheme: $('selTheme'),
@@ -152,6 +162,7 @@ const el = {
   lbNext: $('lbNext'),
   lbCopy: $('lbCopy'),
   lbOpen: $('lbOpen'),
+  lbDelete: $('lbDelete'),
   lbCounter: $('lbCounter'),
 
   // 关于里的维护按钮（需求 4）
@@ -490,7 +501,9 @@ function refreshStatus() {
 
 /* 网络指示灯 */
 function setNetDot(status) {
-  el.netDot.className = 'dot' + (status ? ' ' + status : '');
+  const cls = 'dot' + (status ? ' ' + status : '');
+  el.netDot.className = cls;
+  if (el.netDotMobile) el.netDotMobile.className = cls;
 }
 
 /* ==========================================================================
@@ -512,7 +525,6 @@ function applyI18n() {
   // 输入框 placeholder（不放 data 属性，避免被 textContent 覆盖）
   el.searchInput.placeholder = t('search.placeholder');
   el.inpRepo.placeholder = t('form.repoPh');
-  el.inpBasePath.placeholder = t('form.basePathPh');
   el.inpToken.placeholder = t('form.tokenPh');
 
   // 语言分段控件的选中态
@@ -538,6 +550,11 @@ function applyI18n() {
 function applyTheme(theme) {
   state.theme = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', state.theme);
+  if (el.themeSwitchMobile) {
+    el.themeSwitchMobile.querySelectorAll('.seg').forEach((b) => {
+      b.classList.toggle('active', b.dataset.theme === state.theme);
+    });
+  }
 }
 
 /* 切换语言：写盘 + 重绘全部动态内容 */
@@ -696,6 +713,7 @@ const CARD_META_H = 26;   // 卡片下方只剩目录/大小，不再显示文�
 
 let resizeObserver = null;
 let lastCardH = 0;
+let lastMetaH = 0;
 let gridRecheckTimer = null;
 
 /* 计算并应用卡片高度。
@@ -727,7 +745,16 @@ function applyGridMetrics() {
   const total = state.view.length;
   const perPage = state.pageSize;
   const pageCount = Math.min(perPage, total - (state.page - 1) * perPage);
-  const rowsWanted = Math.max(1, Math.min(2, Math.ceil(pageCount / 5)));
+
+  /* 移动端：列数由 CSS 的 auto-fit 决定（窄屏 1 列 / 稍宽屏 2 列），
+     行数据实计算，卡片高度按宽度比例给，不再强行把 10 张塞进一屏。
+     PC 端保持原来的 5 列 / 最多 2 行 / 一屏放下的逻辑。 */
+  const mobile = window.matchMedia('(max-width: 768px)').matches;
+  const tracks = window.getComputedStyle(grid).gridTemplateColumns.split(/\s+/).filter(Boolean);
+  const cols = mobile ? Math.max(1, tracks.length || 1) : 5;
+  const rowsWanted = mobile
+    ? Math.max(1, Math.ceil(pageCount / cols))
+    : Math.max(1, Math.min(2, Math.ceil(pageCount / 5)));
 
   /* 单张卡片总高 = (可用高 - (行数-1)×gap) / 行数
      但不要超过按宽度算出来的 4:3 比例上限 ——
@@ -735,14 +762,19 @@ function applyGridMetrics() {
      反过来窗口很高很窄时，卡片会变得很矮，此时以高度为准。 */
   let cardH = (availH - (rowsWanted - 1) * gap) / rowsWanted;
 
-  // 单张宽度（5 列等分）
-  const cardW = (availW - 4 * gap) / 5;
+  // 单张宽度（按实际列数等分；PC 端仍是 5 列）
+  const cardW = (availW - (cols - 1) * gap) / cols;
   // 宽度决定的最大合理高度：给 3:2 的余地（太高的卡片会显得空）
-  const maxByWidth = cardW * 1.5;
+  const maxByWidth = cardW * (mobile ? 1.15 : 1.5);
   // 最小高度：再小就点不到操作按钮了
-  const minH = 96;
+  const minH = mobile ? 150 : 96;
 
-  cardH = Math.max(minH, Math.min(cardH, maxByWidth, availH));
+  if (mobile) {
+    const ideal = Math.max(190, cardH);
+    cardH = Math.max(minH, Math.min(ideal, maxByWidth));
+  } else {
+    cardH = Math.max(minH, Math.min(cardH, maxByWidth, availH));
+  }
 
   /* 用 floor 而不是 round，再减 1px 余量。
      原因：round 是四舍五入，2.5 → 3，10 张卡两行就多出将近 1px，
@@ -753,10 +785,12 @@ function applyGridMetrics() {
   cardH = Math.floor(cardH) - 1;
   cardH = Math.max(minH, cardH);
 
-  if (cardH === lastCardH) return;   // 没变化就别碰 DOM，避免反复重排
+  const metaH = mobile ? 34 : CARD_META_H;
+  if (cardH === lastCardH && metaH === lastMetaH) return;   // 没变化就别碰 DOM，避免反复重排
   lastCardH = cardH;
+  lastMetaH = metaH;
 
-  const thumbH = Math.max(40, cardH - CARD_META_H);
+  const thumbH = Math.max(40, cardH - metaH);
   document.documentElement.style.setProperty('--card-h', cardH + 'px');
   document.documentElement.style.setProperty('--thumb-h', thumbH + 'px');
 
@@ -884,6 +918,7 @@ function renderGrid() {
       im.src = reuse;               // 直接命中浏览器图片缓存
       im.classList.add('loaded');
       im.dataset.warmed = '1';      // 标记已加载，observeLazyImages 不用再管它
+      paintThumbColor(im);
       const fb = card.querySelector('.thumb-fallback');
       if (fb) fb.classList.remove('show');
     }
@@ -892,6 +927,16 @@ function renderGrid() {
   }
 
   el.grid.replaceChildren(frag);
+
+  // 复用节点时图片可能早已加载完，探测色只存在 Map 里，这里补画到 DOM 上
+  el.grid.querySelectorAll('.card-thumb').forEach((thumb) => {
+    const im = thumb.querySelector('img');
+    const c = im && thumbColors.get(im.dataset.src || im.currentSrc || im.src);
+    if (c) {
+      thumb.style.setProperty('--thumb-fill', c);
+      thumb.classList.add('filled');
+    }
+  });
 
   // 存进缓存（节点被 replaceChildren 移走后仍可复用，下次整体搬回）
   if (pageCache.size >= MAX_PAGE_CACHE) {
@@ -934,6 +979,8 @@ function renderPager(visible) {
      中间要严格居中，信息越多这组越宽，视觉重心越容易偏；
      而且总条数在工具条右侧（statText）已经显示了，重复。 */
   el.pagerInfo.textContent = t('page.info', { page: info.page, pages: info.pages });
+  // 移动端只显示「当前页/总页数」，不带「第」「页」
+  if (el.pagerInfoM) el.pagerInfoM.textContent = `${info.page}/${info.pages}`;
 
   el.btnPrev.disabled = info.page <= 1;
   el.btnNext.disabled = info.page >= info.pages;
@@ -942,6 +989,7 @@ function renderPager(visible) {
   el.pageSizeSwitch.querySelectorAll('.seg').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.size) === state.pageSize);
   });
+  if (el.pageSizeSelectMobile) el.pageSizeSelectMobile.value = String(state.pageSize);
 
   // 超过 10 条给个常驻提醒
   const risky = state.pageSize > PAGE_SIZE_RISKY;
@@ -993,7 +1041,6 @@ function applyPageSize(size) {
   state.pageSize = size;
   state.page = 1;
   invalidatePageCache();
-  if (el.inpPageSize) el.inpPageSize.value = String(size);
   renderGrid();
 }
 
@@ -1269,6 +1316,60 @@ function enqueueLoad(img) {
   pumpLoadQueue();
 }
 
+/* 缩略图（PC / 移动端一致）用 contain 显示整图，留白处用图片的近似色填充。
+   探测图是独立创建的，crossOrigin 只加在它身上，不影响主图加载；
+   跨域读不到像素时退化成按路径生成的柔和色，绝不让图裂掉。 */
+const thumbColors = new Map();
+
+function colorFromKey(key) {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return `hsl(${h % 360}, 26%, 91%)`;
+}
+
+function paintThumbColor(img) {
+  if (!img) return;
+  const thumb = img.closest && img.closest('.card-thumb');
+  if (!thumb) return;
+  const key = img.dataset.src || img.currentSrc || img.src || '';
+  if (!key) return;
+
+  const apply = (color) => {
+    if (!color) return;
+    thumbColors.set(key, color);
+    if (document.contains(thumb)) {
+      thumb.style.setProperty('--thumb-fill', color);
+      thumb.classList.add('filled');
+    }
+  };
+
+  const cached = thumbColors.get(key);
+  if (cached) { apply(cached); return; }
+
+  const probe = new Image();
+  probe.crossOrigin = 'anonymous';
+  probe.onload = () => {
+    let color = '';
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(probe, 0, 0, 16, 16);
+      const data = ctx.getImageData(0, 0, 16, 16).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 128) continue;
+        r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+      }
+      if (n) color = `rgb(${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(b / n)})`;
+    } catch (_) { /* 跨域画布被污染，用兜底色 */ }
+    apply(color || colorFromKey(key));
+  };
+  probe.onerror = () => apply(colorFromKey(key));
+  probe.src = key;
+}
+
 function startLoad(img) {
   pendingImgs.delete(img);
 
@@ -1313,6 +1414,7 @@ function startLoad(img) {
     if (settled) return;
     hideFallback();
     img.classList.add('loaded');
+    paintThumbColor(img);
     finish();
   };
 
@@ -1468,6 +1570,14 @@ function renderFilterChips() {
     .join('');
 
   el.dirFilter.innerHTML = html;
+
+  if (el.dirSelectMobile) {
+    const options = [`<option value="">${escapeHtml(t('filter.all'))}</option>`].concat(
+      chips.map((c) => `<option value="${escapeHtml(c.dir)}">${escapeHtml(c.label)}</option>`)
+    );
+    el.dirSelectMobile.innerHTML = options.join('');
+    el.dirSelectMobile.value = state.activeDir || '';
+  }
 }
 
 /* ==========================================================================
@@ -1475,7 +1585,7 @@ function renderFilterChips() {
    ========================================================================== */
 function formatLink(img) {
   const url = img.url;
-  const fmt = (state.config && state.config.copyFormat) || 'markdown';
+  const fmt = (state.config && state.config.copyFormat) || 'url';
   if (fmt === 'url') return url;
   if (fmt === 'html') return `<img src="${url}" alt="${img.name}" />`;
   if (fmt === 'ubb') return `[img]${url}[/img]`;
@@ -1806,13 +1916,11 @@ function fillConfigForm() {
   const full = c.owner && c.repo ? `${c.owner}/${c.repo}` : '';
   el.inpRepo.value = full;
   el.inpBranch.value = c.branch || 'main';
-  el.inpBasePath.value = c.basePath || '';
   el.inpToken.value = '';  // 永远不回填明文
   el.inpToken.type = 'password';
   el.btnToggleToken.textContent = t('form.show');
-  el.inpPageSize.value = String(normalizePageSize(c.pageSize || state.pageSize));
 
-  const cdn = c.cdnTemplate || 'https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}';
+  const cdn = c.cdnTemplate || 'https://gcore.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}';
   const hasOpt = Array.from(el.selCdn.options).some((o) => o.value === cdn);
   if (hasOpt) {
     el.selCdn.value = cdn;
@@ -1825,7 +1933,7 @@ function fillConfigForm() {
     el.selCdn.value = cdn;
   }
 
-  el.selFormat.value = c.copyFormat || 'markdown';
+  el.selFormat.value = c.copyFormat || 'url';
 
   // 新增的三项
   el.selRename.value = c.renameUpload ? 'yes' : 'no';
@@ -1904,7 +2012,8 @@ async function onSaveConfig() {
      整个换掉，所以必须在 await 之前把这些字段抠出来存一份。 */
   const prev = state.config || {};
   const nextBranch = el.inpBranch.value.trim() || 'main';
-  const nextBasePath = el.inpBasePath.value.trim();
+  // 设置里已移除「存放路径」输入框；已有配置（含导入的配置）保留原值
+  const nextBasePath = String(prev.basePath || '');
   const nextToken = el.inpToken.value.trim();
 
   try {
@@ -1915,7 +2024,7 @@ async function onSaveConfig() {
       basePath: nextBasePath,
       cdnTemplate: el.selCdn.value,
       copyFormat: el.selFormat.value,
-      pageSize: normalizePageSize(el.inpPageSize.value),
+      pageSize: normalizePageSize(state.pageSize),
       renameUpload: el.selRename.value === 'yes',
       language: nextLang,
       theme: nextTheme,
@@ -1990,13 +2099,17 @@ function renderRepoChip() {
     el.repoText.textContent = t('top.repoEmpty');
     el.repoChip.title = t('top.repoTipEmpty');
   }
+  if (el.mobileRepoText) {
+    el.mobileRepoText.textContent = el.repoText.textContent;
+    if (el.mobileRepo) el.mobileRepo.title = el.repoChip.title;
+  }
 }
 
 /* ==========================================================================
    右键菜单
    ========================================================================== */
 function openContextMenu(e, img) {
-  const fmt = (state.config && state.config.copyFormat) || 'markdown';
+  const fmt = (state.config && state.config.copyFormat) || 'url';
   const copyLabel = fmt === 'url' ? t('ctx.copyPlain')
     : fmt === 'html' ? t('ctx.copyHtml')
     : fmt === 'ubb' ? t('ctx.copyUbb')
@@ -2159,7 +2272,6 @@ function stepLightbox(delta) {
 
 function setupLightbox() {
   if (!el.lightbox) return;
-  const stage = $('lbStage');
   el.lbClose.addEventListener('click', closeLightbox);
   el.lbPrev.addEventListener('click', () => stepLightbox(-1));
   el.lbNext.addEventListener('click', () => stepLightbox(1));
@@ -2171,9 +2283,27 @@ function setupLightbox() {
     const img = currentLightboxImg();
     if (img) window.api.openExternal(img.url);
   });
-  /* 点遮罩空白处关闭；点图片本身不关 */
+  /* 右下角红色删除：直接删除正在预览的这张图 */
+  if (el.lbDelete) {
+    el.lbDelete.addEventListener('click', async () => {
+      const img = currentLightboxImg();
+      if (!img) return;
+      const removedPath = img.path;
+      await deleteOne(img);
+      // 删除可能改变列表长度：还能预览就留在灯箱里，删空了才关闭
+      if (!state.view.length) {
+        closeLightbox();
+        return;
+      }
+      if (!state.view.some((i) => i.path === removedPath)) {
+        if (lightboxIndex >= state.view.length) lightboxIndex = state.view.length - 1;
+        renderLightbox();
+      }
+    });
+  }
+  /* 点图片本身关闭；留白/遮罩区域点击无效（关闭用右上角 × 或 Esc） */
   el.lightbox.addEventListener('click', (e) => {
-    if (e.target === el.lightbox || e.target === stage) closeLightbox();
+    if (e.target === el.lbImg) closeLightbox();
   });
 }
 
@@ -2366,7 +2496,6 @@ async function onClearCache() {
   el.searchClear.hidden = true;
   el.inpRepo.value = '';
   el.inpBranch.value = 'main';
-  el.inpBasePath.value = '';
   el.inpToken.value = '';
   renderTokenState();
 
@@ -2500,6 +2629,17 @@ function setupEvents() {
     await setTheme(next);
   });
 
+  // 移动端折叠菜单里的双主题选项
+  if (el.themeSwitchMobile) {
+    el.themeSwitchMobile.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.seg');
+      if (!btn) return;
+      const next = btn.dataset.theme === 'dark' ? 'dark' : 'light';
+      if (el.selTheme) el.selTheme.value = next;
+      await setTheme(next);
+    });
+  }
+
   el.repoChip.addEventListener('click', () => {
     const c = state.config || {};
     if (c.owner && c.repo) {
@@ -2508,8 +2648,28 @@ function setupEvents() {
       openDrawer();
     }
   });
+  if (el.mobileRepo) el.mobileRepo.addEventListener('click', () => el.repoChip.click());
 
   el.btnPaste.addEventListener('click', refreshThumbnails);
+
+  // 移动端：顶栏刷新按钮复用同一逻辑
+  if (el.btnRefreshTop) el.btnRefreshTop.addEventListener('click', refreshThumbnails);
+
+  // 移动端：折叠菜单
+  if (el.btnMobileMenu && el.topbarMenu) {
+    el.btnMobileMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = el.topbarMenu.classList.toggle('open');
+      el.btnMobileMenu.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    // 点击菜单里的任意功能后立即收起，避免遮住内容
+    el.topbarMenu.addEventListener('click', (e) => {
+      if (e.target.closest('button')) {
+        el.topbarMenu.classList.remove('open');
+        el.btnMobileMenu.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
 
   // 搜索
   const onSearch = debounce(() => {
@@ -2538,6 +2698,15 @@ function setupEvents() {
     applyFilter();
   });
 
+  // 移动端：文件夹下拉与桌面端 chips 共用同一筛选状态
+  if (el.dirSelectMobile) {
+    el.dirSelectMobile.addEventListener('change', () => {
+      state.activeDir = el.dirSelectMobile.value || '';
+      state.page = 1;
+      applyFilter();
+    });
+  }
+
   // 分页
   el.btnPrev.addEventListener('click', () => gotoPage(state.page - 1));
   el.btnNext.addEventListener('click', () => gotoPage(state.page + 1));
@@ -2547,6 +2716,14 @@ function setupEvents() {
     if (!btn) return;
     await requestPageSize(Number(btn.dataset.size));
   });
+
+  // 移动端：每页条数下拉（取消确认时会回退到 10，renderPager 会同步回来）
+  if (el.pageSizeSelectMobile) {
+    el.pageSizeSelectMobile.addEventListener('change', async () => {
+      await requestPageSize(Number(el.pageSizeSelectMobile.value));
+      el.pageSizeSelectMobile.value = String(state.pageSize);
+    });
+  }
 
   // 选中操作
   el.btnSelAll.addEventListener('click', selectAllOnPage);
@@ -2584,16 +2761,7 @@ function setupEvents() {
     if (theme !== state.theme) await setTheme(theme);
   });
 
-  // 设置里的「默认每页数量」：选完立刻预览效果。
-  // 选 20 / 50 同样要过风险确认，取消则回到 10。
-  el.inpPageSize.addEventListener('change', async () => {
-    const want = normalizePageSize(el.inpPageSize.value);
-    if (want === state.pageSize) {
-      el.inpPageSize.value = String(state.pageSize);
-      return;
-    }
-    await requestPageSize(want);
-  });
+  // 每页条数已移出设置面板，由底栏的分页控件直接控制（默认 10 条）。
 
   // 链接模板换了之后提示一下
   el.selCdn.addEventListener('change', () => {
@@ -2611,13 +2779,23 @@ function setupEvents() {
     window.api.openExternal('https://github.com/settings/tokens?type=beta');
   });
 
-  // 全局点击收起右键菜单
+  // 全局点击收起右键菜单 / 移动端折叠菜单
   window.addEventListener('click', (e) => {
     if (!e.target.closest('#ctxMenu')) hideContextMenu();
+    if (el.topbarMenu && !e.target.closest('#topbarMenu') && !e.target.closest('#btnMobileMenu')) {
+      el.topbarMenu.classList.remove('open');
+      if (el.btnMobileMenu) el.btnMobileMenu.setAttribute('aria-expanded', 'false');
+    }
   });
+  const closeMobileMenu = () => {
+    if (!el.topbarMenu) return;
+    el.topbarMenu.classList.remove('open');
+    if (el.btnMobileMenu) el.btnMobileMenu.setAttribute('aria-expanded', 'false');
+  };
   window.addEventListener('blur', hideContextMenu);
-  window.addEventListener('resize', hideContextMenu);
-  el.content.addEventListener('scroll', hideContextMenu);
+  window.addEventListener('resize', () => { hideContextMenu(); closeMobileMenu(); });
+  window.addEventListener('scroll', closeMobileMenu, { passive: true });
+  el.content.addEventListener('scroll', () => { hideContextMenu(); closeMobileMenu(); }, { passive: true });
 
   // 快捷键
   window.addEventListener('keydown', async (e) => {

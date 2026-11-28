@@ -22,8 +22,8 @@
 
   const DEFAULT_CONFIG = {
     owner: '', repo: '', branch: 'main', basePath: '',
-    cdnTemplate: 'https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}',
-    copyFormat: 'markdown', pageSize: 10, renameUpload: true,
+    cdnTemplate: 'https://gcore.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}',
+    copyFormat: 'url', pageSize: 10, renameUpload: true,
     language: 'zh', theme: 'light', lastSyncAt: null, closeBehavior: 'ask',
     token: ''
   };
@@ -74,7 +74,7 @@
       branch: String(s.branch || 'main'),
       basePath: String(s.basePath || ''),
       cdnTemplate: String(s.cdnTemplate || DEFAULT_CONFIG.cdnTemplate),
-      copyFormat: String(s.copyFormat || 'markdown'),
+      copyFormat: String(s.copyFormat || 'url'),
       pageSize: normalizePageSize(s.pageSize),
       renameUpload: s.renameUpload !== false,
       language: s.language === 'en' ? 'en' : 'zh',
@@ -456,7 +456,7 @@
       branch: String(incoming.branch || 'main'),
       basePath: String(incoming.basePath || ''),
       cdnTemplate: String(incoming.cdnTemplate || old.cdnTemplate || DEFAULT_CONFIG.cdnTemplate),
-      copyFormat: String(incoming.copyFormat || 'markdown'),
+      copyFormat: String(incoming.copyFormat || 'url'),
       pageSize: normalizePageSize(incoming.pageSize),
       renameUpload: incoming.renameUpload !== false,
       language: incoming.language === 'en' ? 'en' : 'zh',
@@ -505,7 +505,7 @@
         branch: String(payload.branch || 'main'),
         basePath: String(payload.basePath || ''),
         cdnTemplate: String(payload.cdnTemplate || DEFAULT_CONFIG.cdnTemplate),
-        copyFormat: String(payload.copyFormat || 'markdown'),
+        copyFormat: String(payload.copyFormat || 'url'),
         pageSize: normalizePageSize(payload.pageSize),
         renameUpload: payload.renameUpload !== false,
         language: payload.language === 'en' ? 'en' : 'zh',
@@ -606,7 +606,7 @@
         language: old.language || 'zh',
         theme: old.theme || 'light',
         pageSize: normalizePageSize(old.pageSize),
-        copyFormat: old.copyFormat || 'markdown',
+        copyFormat: old.copyFormat || 'url',
         cdnTemplate: old.cdnTemplate || DEFAULT_CONFIG.cdnTemplate,
         renameUpload: old.renameUpload !== false
       }));

@@ -2,6 +2,8 @@
 <html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
+  <!-- 必须声明视口，否则手机会按 980px 缩放页面，所有文字都会变小 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.github.com https://cdn.jsdelivr.net https://raw.githubusercontent.com" />
   <title>GitX 图床</title>
@@ -10,7 +12,7 @@
   <!-- 提前完成 DNS / TLS 握手，缩短首个 API 请求与图片请求的等待 -->
   <link rel="preconnect" href="https://api.github.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
 
@@ -38,13 +40,36 @@
     <div class="fs-exit-hit" id="fsExitHit" hidden></div>
 
     <div class="topbar-actions">
+      <!-- 移动端专用：折叠菜单开关 -->
+      <button class="btn btn-icon mobile-only" id="btnMobileMenu" aria-label="更多">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round">
+          <path d="M4 6h16M4 12h16M4 18h16"/>
+        </svg>
+      </button>
+
+      <!-- 移动端专用：刷新显示（与工具条刷新共用同一逻辑） -->
+      <button class="btn btn-icon mobile-only" id="btnRefreshTop" aria-label="刷新显示">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.6-6.4"/>
+          <path d="M21 4v6h-6"/>
+        </svg>
+      </button>
+
+      <!-- 桌面端保持原位；移动端收进上面的折叠菜单 -->
+      <div class="topbar-menu" id="topbarMenu">
       <!-- 语言切换 -->
       <div class="seg-group" id="langSwitch" role="group">
         <button class="seg" data-lang="zh" title="中文">中</button>
         <button class="seg" data-lang="en" title="English">EN</button>
       </div>
 
-      <!-- 主题切换 -->
+      <!-- 主题切换：手机端用双选项，桌面端仍是图标按钮 -->
+      <div class="seg-group theme-switch-mobile" id="themeSwitchMobile" role="group">
+        <button class="seg" data-theme="light" data-i18n="theme.light"></button>
+        <button class="seg" data-theme="dark" data-i18n="theme.dark"></button>
+      </div>
       <button class="btn btn-icon" id="btnTheme" data-i18n-title="theme.toggleTip">
         <svg class="ico-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -64,7 +89,8 @@
              stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12a9 9 0 1 1-3.5-7.1"/><path d="M21 3v6h-6"/>
         </svg>
-        <span data-i18n="top.sync">同步</span>
+        <span class="sync-label-pc" data-i18n="top.sync">同步</span>
+        <span class="sync-label-m" data-i18n="top.syncMobile">同步仓库</span>
       </button>
 
       <button class="btn btn-ghost" id="btnSettings" data-i18n-title="top.settingsTip">
@@ -75,6 +101,7 @@
         </svg>
         <span data-i18n="top.settings">设置</span>
       </button>
+      </div>
 
       <button class="btn btn-primary" id="btnUpload" data-i18n-title="top.uploadTip">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -88,6 +115,18 @@
 
   <!-- ==================== 工具条 ==================== -->
   <div class="toolbar">
+    <!-- 移动端专用：左 仓库名 / 右 文件夹下拉 -->
+    <div class="mobile-tool-row" id="mobileToolRow">
+      <span class="mobile-repo" id="mobileRepo">
+        <span class="dot" id="netDotMobile"></span>
+        <span class="mobile-repo-text" id="mobileRepoText"></span>
+      </span>
+      <span class="mobile-dir-wrap">
+        <span class="mobile-dir-label" data-i18n="mobile.dirLabel">目录</span>
+        <select class="mobile-dir-select" id="dirSelectMobile" aria-label="文件夹"></select>
+      </span>
+    </div>
+
     <div class="search-wrap">
       <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
            stroke-width="2.2" stroke-linecap="round">
@@ -104,7 +143,7 @@
     <div class="toolbar-right">
       <span class="stat" id="statText">0</span>
       <span class="divider-v"></span>
-      <button class="btn btn-ghost btn-sm" id="btnPaste" data-i18n-title="toolbar.pasteTip">
+      <button class="btn btn-primary btn-sm" id="btnPaste" data-i18n-title="toolbar.pasteTip">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12a9 9 0 1 1-2.6-6.4"/>
@@ -187,6 +226,7 @@
     <div class="pager-nav">
       <button class="btn btn-ghost btn-sm" id="btnPrevPage" data-i18n="page.prev">上一页</button>
       <span class="pager-info" id="pagerInfo"></span>
+      <span class="pager-info-m" id="pagerInfoM"></span>
       <button class="btn btn-ghost btn-sm" id="btnNextPage" data-i18n="page.next">下一页</button>
     </div>
 
@@ -198,6 +238,11 @@
         <button class="seg" data-size="20" data-i18n="page.size20"></button>
         <button class="seg" data-size="50" data-i18n="page.size50"></button>
       </div>
+      <select class="pager-size-select" id="pageSizeSelectMobile" aria-label="每页条数">
+        <option value="10">10</option>
+        <option value="20">20</option>
+        <option value="50">50</option>
+      </select>
     </div>
   </div>
 
@@ -247,17 +292,10 @@
         <p class="field-hint" data-i18n="form.repoHint">支持直接粘贴完整网址，会自动解析出用户名和仓库名。</p>
       </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label for="inpBranch"><span data-i18n="form.branch">分支</span> <em>*</em></label>
-          <input id="inpBranch" type="text" placeholder="main" spellcheck="false" />
-        </div>
-        <div class="field">
-          <label for="inpBasePath" data-i18n="form.basePath">存放路径</label>
-          <input id="inpBasePath" type="text" spellcheck="false" />
-        </div>
+      <div class="field">
+        <label for="inpBranch"><span data-i18n="form.branch">分支</span> <em>*</em></label>
+        <input id="inpBranch" type="text" placeholder="main" spellcheck="false" />
       </div>
-      <p class="field-hint hint-block" data-i18n="form.basePathHint">上传时默认存到这里。若在工具条选中了某个目录，则以选中目录为准。</p>
 
       <div class="field">
         <label for="inpToken"><span data-i18n="form.token">访问令牌 (Token)</span> <em>*</em></label>
@@ -278,31 +316,21 @@
           <option value="https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}" data-i18n="form.cdnJsdelivr">jsDelivr 加速（推荐，国内较快）</option>
           <option value="https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" data-i18n="form.cdnRaw">GitHub Raw（可能被墙）</option>
           <option value="https://github.com/{owner}/{repo}/raw/{branch}/{path}" data-i18n="form.cdnGithub">GitHub 网页直链</option>
-          <option value="https://gcore.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}" data-i18n="form.cdnGcore">jsDelivr Gcore 节点</option>
+          <option value="https://gcore.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}" data-i18n="form.cdnGcore" selected>jsDelivr Gcore 节点</option>
         </select>
         <p class="field-hint" data-i18n="form.cdnHint">私有仓库无法用 CDN 加速，请改用 Raw 链接。</p>
       </div>
 
-      <div class="field-row">
-        <div class="field">
-          <label for="selFormat" data-i18n="form.format">复制格式</label>
-          <select id="selFormat">
-            <option value="markdown" data-i18n="form.formatMd"></option>
-            <option value="url" data-i18n="form.formatUrl"></option>
-            <option value="html" data-i18n="form.formatHtml"></option>
-            <option value="ubb" data-i18n="form.formatUbb"></option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="inpPageSize" data-i18n="form.pageSize">默认每页数量</label>
-          <select id="inpPageSize">
-            <option value="10" data-i18n="page.size10"></option>
-            <option value="20" data-i18n="page.size20"></option>
-            <option value="50" data-i18n="page.size50"></option>
-          </select>
-        </div>
+      <div class="field">
+        <label for="selFormat" data-i18n="form.format">复制格式</label>
+        <select id="selFormat">
+          <option value="markdown" data-i18n="form.formatMd"></option>
+          <option value="url" data-i18n="form.formatUrl" selected></option>
+          <option value="html" data-i18n="form.formatHtml"></option>
+          <option value="ubb" data-i18n="form.formatUbb"></option>
+        </select>
+        <p class="field-hint" data-i18n="form.formatHint">复制链接时使用的格式。</p>
       </div>
-      <p class="field-hint hint-block" data-i18n="form.pageSizeHint">主界面的分页默认用这个值。每页超过 10 条会增加图床流量，可能触发限流。</p>
 
       <div class="field">
         <label for="selRename" data-i18n="form.rename">上传时重命名</label>
@@ -340,7 +368,7 @@
           <!-- Windows 桌面版下载：与网页放在同一目录下 -->
           <div class="about-desktop">
             <a class="btn btn-primary btn-sm" id="linkDownloadDesktop"
-               href="GitX_V2.0..exe" download="GitX_V2.0..exe"
+               href="https://share.feijipan.com/s/5DfeYVg3" target="_blank" rel="noopener"
                data-i18n="about.downloadDesktop">下载 Windows 桌面版</a>
             <p class="field-hint" data-i18n="about.downloadDesktopHint"></p>
           </div>
@@ -440,6 +468,14 @@
           <path d="M15 3h6v6"/><path d="M10 14L21 3"/>
         </svg>
       </button>
+      <button class="lb-delete" id="lbDelete" data-i18n-title="lb.delete">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>
+          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+        </svg>
+        <span data-i18n="lb.delete">删除</span>
+      </button>
     </div>
   </div>
 
@@ -448,6 +484,6 @@
 
   <!-- 合并后的单文件脚本：3 个请求变 1 个；defer 让下载不阻塞 HTML 解析，
        且按顺序在 DOM 就绪后执行（web-api → i18n → app 的顺序已保留在包内）。 -->
-  <script src="app.bundle.js" defer></script>
+  <script src="app.bundle.js?v=5" defer></script>
 </body>
 </html>
