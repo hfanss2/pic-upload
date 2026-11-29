@@ -609,7 +609,8 @@ function applyFilter({ keepCache = false } = {}) {
 
   const kw = state.keyword.trim().toLowerCase();
 
-  state.view = state.images.filter((img) => {
+  // 按时间倒序：ts 由 web-api 从文件名提取并持久化，切换目录 / 搜索后仍保持同一顺序
+  state.view = window.api.sortImages(state.images.filter((img) => {
     if (state.activeDir) {
       const d = img.dir || '';
       // 目录匹配：选中 "images" 时也包含 "images/2024" 下的图
@@ -620,7 +621,7 @@ function applyFilter({ keepCache = false } = {}) {
       if (!hay.includes(kw)) return false;
     }
     return true;
-  });
+  }));
 
   // 过滤结果变了 → 分页缓存全部作废。
   // 只有「纯换语言」这种不改变数据与筛选的场景才保留缓存（keepCache），
@@ -1642,10 +1643,10 @@ async function doUpload(filePaths) {
 
     if (done > 0) {
       // 把新上传的插到最前面，界面立刻可见
-      state.images = [
+      state.images = window.api.sortImages([
         ...res.results.map((r) => ({ ...r, ext: '.' + (r.name.split('.').pop() || '').toLowerCase() })),
         ...state.images.filter((i) => !res.results.some((r) => r.path === i.path))
-      ];
+      ]);
 
       // —— 需求 1 的关键：把上传结果里的真实目录直接并入 chips ——
       // 不能只靠遍历 state.images 反推，因为新目录可能刚好等于 basePath，
@@ -1825,7 +1826,7 @@ async function doSync({ manual = false } = {}) {
 
   try {
     const data = await window.api.sync();
-    state.images = Array.isArray(data.images) ? data.images : [];
+    state.images = window.api.sortImages(data.images);
     state.lastSyncAt = data.syncedAt || null;
     state.page = 1;
     extraDirs = new Set();   // 已经从服务器拿到全量，本地补丁可以清了
@@ -2966,7 +2967,7 @@ async function bootstrap() {
   // 2) 立刻渲染本地缓存 —— 不等网络
   try {
     const cache = await window.api.getCache();
-    state.images = Array.isArray(cache.images) ? cache.images : [];
+    state.images = window.api.sortImages(cache.images);
     state.lastSyncAt = cache.syncedAt || null;
     bumpDataVersion();
     rebuildDirs();

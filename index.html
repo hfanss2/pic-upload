@@ -12,7 +12,7 @@
   <!-- 提前完成 DNS / TLS 握手，缩短首个 API 请求与图片请求的等待 -->
   <link rel="preconnect" href="https://api.github.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
 
@@ -484,6 +484,6 @@
 
   <!-- 合并后的单文件脚本：3 个请求变 1 个；defer 让下载不阻塞 HTML 解析，
        且按顺序在 DOM 就绪后执行（web-api → i18n → app 的顺序已保留在包内）。 -->
-  <script src="app.bundle.js?v=5" defer></script>
+  <script src="app.bundle.js?v=7" defer></script>
 </body>
 </html>

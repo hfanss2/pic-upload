@@ -310,6 +310,68 @@
     return d ? d + '/' + name : name;
   }
 
+  /* ---------------- 图片时间排序 ----------------
+     GitHub 的 git/trees 接口不返回文件的提交时间，只能从文件名里提取。
+     GitX 常见命名（按可识别强弱）：
+       image_1791106409182.jpg          → 13 位毫秒时间戳
+       img_1791112436782_xxxxxx.jpg     → 13 位毫秒时间戳
+       微信图片_20250322101854.jpg       → 14 位 yyyyMMddHHmmss
+       1791106409.png                   → 10 位秒时间戳
+       2025-03-22 10.18.54.png          → yyyy-MM-dd 日期
+       001.png / 豆包 (1).png           → 无时间戳，记 0
+     提取结果写入 ts 字段并持久化；排序时 ts 倒序，相同则按 path 倒序兜底，
+     保证无时间戳的旧图也有稳定顺序，不会出现「无序」。 */
+  function extractImageTime(img) {
+    if (!img) return 0;
+    if (typeof img.ts === 'number' && img.ts > 0) return img.ts;
+    const s = String(img.name || img.path || '');
+
+    // 13 位毫秒时间戳（前后不能紧贴其他数字，避免误吃长编号）
+    let m = s.match(/(?:^|[^0-9])(1[0-9]{12})(?![0-9])/);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > 946684800000 && n < 4102444800000) return n; // 2000 ~ 2100 年，合理区间
+    }
+
+    // 14 位 yyyyMMddHHmmss
+    m = s.match(/(?:^|[^0-9])((?:19|20)[0-9]{12})(?![0-9])/);
+    if (m) {
+      const d = m[1];
+      const t = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8),
+                        +d.slice(8, 10), +d.slice(10, 12), +d.slice(12, 14)).getTime();
+      if (!isNaN(t) && t > 946684800000 && t < 4102444800000) return t;
+    }
+
+    // 10 位秒时间戳
+    m = s.match(/(?:^|[^0-9])(1[0-9]{9})(?![0-9])/);
+    if (m) {
+      const n = Number(m[1]) * 1000;
+      if (n > 946684800000 && n < 4102444800000) return n;
+    }
+
+    // yyyy-MM-dd / yyyy_MM_dd 日期
+    m = s.match(/(?:19|20)([0-9]{2})[-_]([0-9]{2})[-_]([0-9]{2})/);
+    if (m) {
+      const t = new Date(+('20' + m[1]), +m[2] - 1, +m[3]).getTime();
+      if (!isNaN(t)) return t;
+    }
+    return 0;
+  }
+
+  function sortImagesDesc(list) {
+    if (!Array.isArray(list)) return [];
+    // 补齐 ts：旧缓存里的图没有这个字段，写回后后续排序直接复用，不必反复解析文件名
+    list.forEach((x) => {
+      if (x && !(typeof x.ts === 'number' && x.ts > 0)) x.ts = extractImageTime(x);
+    });
+    return list.slice().sort((a, b) => {
+      const ta = a.ts || 0;
+      const tb = b.ts || 0;
+      if (tb !== ta) return tb - ta;
+      return String(b.path || '').localeCompare(String(a.path || ''));
+    });
+  }
+
   /* ---------------- 进度回调 ---------------- */
   const progressListeners = new Set();
   function emitProgress(p) {
@@ -351,7 +413,9 @@
       url: buildUrl(path),
       size: file.size || 0,
       ext: '.' + ext,
-      sha: (result && result.content && result.content.sha) || ''
+      sha: (result && result.content && result.content.sha) || '',
+      // 新上传的图：文件名带时间戳就用它，否则记为上传时刻，保证排在最前
+      ts: extractImageTime({ name: name, path: path }) || Date.now()
     };
   }
 
@@ -569,7 +633,7 @@
         repoBase(c) + '/git/trees/' + encodeURIComponent(c.branch || 'main') + '?recursive=1'
       );
       const tree = (data && Array.isArray(data.tree)) ? data.tree : [];
-      const images = tree
+      let images = tree
         .filter((x) => x && x.type === 'blob' && IMAGE_EXT.test(x.path || ''))
         .map((x) => {
           const p = String(x.path);
@@ -582,10 +646,11 @@
             url: buildUrl(p),
             size: x.size || 0,
             ext: '.' + (name.split('.').pop() || '').toLowerCase(),
-            sha: x.sha || ''
+            sha: x.sha || '',
+            ts: extractImageTime({ name: name, path: p })
           };
         });
-      images.sort((a, b) => b.path.localeCompare(a.path));
+      images = sortImagesDesc(images);
       const syncedAt = new Date().toISOString();
       writeCache({ images: images, syncedAt: syncedAt });
       return { images: images, syncedAt: syncedAt, truncated: Boolean(data && data.truncated) };
@@ -593,11 +658,16 @@
 
     getCache: async () => {
       const c = readCache();
-      return {
-        images: Array.isArray(c.images) ? c.images : [],
-        syncedAt: c.syncedAt || null
-      };
+      const images = sortImagesDesc(c.images);   // 旧缓存也即时按时间倒序，无需重新同步
+      // 把补齐的 ts 持久化，避免每次读取都重新解析文件名
+      if (images.some((x) => x && x.ts > 0)) {
+        writeCache({ images: images, syncedAt: c.syncedAt || null });
+      }
+      return { images: images, syncedAt: c.syncedAt || null };
     },
+
+    /* 供渲染层在所有数据入口（加载缓存 / 同步 / 上传 / 切换目录）统一排序 */
+    sortImages: sortImagesDesc,
 
     clearCache: async () => {
       const old = readConfig();
