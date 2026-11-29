@@ -330,8 +330,16 @@
     if (typeof img.ts === 'number' && img.ts > 0) return img.ts;
     const s = String(img.name || img.path || '');
 
+    // 最优先：本程序新命名 "<主体>_<毫秒时间戳>.<ext>"，末尾这段就是排序依据，
+    // 先取它可避免 UUID 或原文件名里恰好出现的数字串被误当成时间。
+    let m = s.match(/_([0-9]{13})\.[^.]+$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > 946684800000 && n < 4102444800000) return n;
+    }
+
     // 13 位毫秒时间戳（前后不能紧贴其他数字，避免误吃长编号）
-    let m = s.match(/(?:^|[^0-9])(1[0-9]{12})(?![0-9])/);
+    m = s.match(/(?:^|[^0-9])(1[0-9]{12})(?![0-9])/);
     if (m) {
       const n = Number(m[1]);
       if (n > 946684800000 && n < 4102444800000) return n; // 2000 ~ 2100 年，合理区间
@@ -385,10 +393,15 @@
   async function uploadOne(file, dir) {
     const cfg = readConfig();
     const original = String(file.name || 'image.png');
-    const ext = (original.split('.').pop() || 'png').toLowerCase();
-    const name = cfg.renameUpload === false
-      ? sanitizeName(original)
-      : uuid() + '.' + ext;
+    const dot = original.lastIndexOf('.');
+    const ext = dot > 0 ? original.slice(dot + 1).toLowerCase() : 'png';
+    const stem = dot > 0 ? original.slice(0, dot) : original;
+    // 两种命名都在末尾追加毫秒时间戳，供缩略图按时间倒序；UUID 去掉中间的横线
+    const stamp = Date.now();
+    const core = cfg.renameUpload === false
+      ? sanitizeName(stem)
+      : uuid().replace(/-/g, '');
+    const name = core + '_' + stamp + '.' + ext;
     const path = joinPath(dir, name);
     const content = await fileToBase64(file);
     const endpoint = repoBase(cfg) + '/contents/' + encodePath(path);
@@ -969,9 +982,9 @@ const I18N = {
     'form.pageSizeHint': '主界面的分页默认用这个值。每页超过 10 条会增加图床流量，可能触发限流。',
     'form.pageSizeOpt': '{n} 条',
     'form.rename': '上传时重命名',
-    'form.renameOn': '是 — 用唯一 UUID 作文件名（推荐，永不失配重名）',
-    'form.renameOff': '否 — 保留原文件名（自动加时间戳防撞）',
-    'form.renameHint': '开启后文件名形如 3f2a9c1e-8b7d-4e6f-9a0b-1c2d3e4f5a6b.png，不含任何中文或空格。',
+    'form.renameOn': 'UUID 文件名（默认，推荐）— 无横线、永不重名',
+    'form.renameOff': '保留原文件名 — 沿用上传时的名字',
+    'form.renameHint': '两种方式都会在文件名末尾自动追加毫秒时间戳（如 _1791106409182），用于按时间倒序排列。',
     'form.language': '界面语言',
     'form.langZh': '中文',
     'form.langEn': 'English',
@@ -1003,7 +1016,7 @@ const I18N = {
     'about.imageCount': '已缓存图片',
     'about.storageSize': '占用空间',
     'about.tokenNote': 'Token 只保存在当前浏览器的本地缓存中，本站服务器不会保存。导出配置时会把 GitHub Token 明文一并写入文件，请不要把导出的文件分享给他人。清除浏览器数据或更换设备后需要重新配置。',
-    'about.exportHint': '建议定期导出配置备份；导入时既能识别网页版备份，也能识别桌面版备份（桌面版加密 Token 需在网页中重新填写）。',
+    'about.exportHint': '建议定期导出配置备份；导入时既能识别网页版备份，也能识别桌面版备份。',
     'about.downloadDesktop': '下载 Windows 桌面版',
     'about.downloadDesktopHint': '独立 exe 约 116 MB，下载后双击安装。数据与网页版互不共用。',
     'about.clearCache': '清空缓存',
@@ -1263,9 +1276,9 @@ const I18N = {
     'form.pageSizeHint': 'The main view uses this as its default page size. More than 10 per page increases CDN traffic and may trigger rate limits.',
     'form.pageSizeOpt': '{n} per page',
     'form.rename': 'Rename on upload',
-    'form.renameOn': 'Yes — use a unique UUID as file name (recommended, never collides)',
-    'form.renameOff': 'No — keep the original name (a timestamp is appended)',
-    'form.renameHint': 'File names look like 3f2a9c1e-8b7d-4e6f-9a0b-1c2d3e4f5a6b.png — no Chinese characters or spaces.',
+    'form.renameOn': 'UUID name (default, recommended) — no dashes, never collides',
+    'form.renameOff': 'Keep original name — use the uploaded file name',
+    'form.renameHint': 'Both options append a millisecond timestamp (e.g. _1791106409182) at the end for newest-first sorting.',
     'form.language': 'Language',
     'form.langZh': '中文',
     'form.langEn': 'English',
@@ -1297,7 +1310,7 @@ const I18N = {
     'about.imageCount': 'Cached images',
     'about.storageSize': 'Used space',
     'about.tokenNote': 'Your token is stored only in this browser\'s local cache; this site never saves it on a server. Exporting the config writes the GitHub token in plain text into the file, so keep that file private. Clearing browser data or switching devices means you will need to configure it again.',
-    'about.exportHint': 'Export a backup regularly. Imports accept both web backups and desktop backups (an encrypted desktop token must be re-entered in the web app).',
+    'about.exportHint': 'Export a backup regularly. Imports accept both web backups and desktop backups.',
     'about.downloadDesktop': 'Download Windows desktop app',
     'about.downloadDesktopHint': 'Standalone exe (~116 MB). Download and double-click to install. Its data is separate from the web version.',
     'about.clearCache': 'Clear cache',

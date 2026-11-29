@@ -326,8 +326,16 @@
     if (typeof img.ts === 'number' && img.ts > 0) return img.ts;
     const s = String(img.name || img.path || '');
 
+    // 最优先：本程序新命名 "<主体>_<毫秒时间戳>.<ext>"，末尾这段就是排序依据，
+    // 先取它可避免 UUID 或原文件名里恰好出现的数字串被误当成时间。
+    let m = s.match(/_([0-9]{13})\.[^.]+$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > 946684800000 && n < 4102444800000) return n;
+    }
+
     // 13 位毫秒时间戳（前后不能紧贴其他数字，避免误吃长编号）
-    let m = s.match(/(?:^|[^0-9])(1[0-9]{12})(?![0-9])/);
+    m = s.match(/(?:^|[^0-9])(1[0-9]{12})(?![0-9])/);
     if (m) {
       const n = Number(m[1]);
       if (n > 946684800000 && n < 4102444800000) return n; // 2000 ~ 2100 年，合理区间
@@ -381,10 +389,15 @@
   async function uploadOne(file, dir) {
     const cfg = readConfig();
     const original = String(file.name || 'image.png');
-    const ext = (original.split('.').pop() || 'png').toLowerCase();
-    const name = cfg.renameUpload === false
-      ? sanitizeName(original)
-      : uuid() + '.' + ext;
+    const dot = original.lastIndexOf('.');
+    const ext = dot > 0 ? original.slice(dot + 1).toLowerCase() : 'png';
+    const stem = dot > 0 ? original.slice(0, dot) : original;
+    // 两种命名都在末尾追加毫秒时间戳，供缩略图按时间倒序；UUID 去掉中间的横线
+    const stamp = Date.now();
+    const core = cfg.renameUpload === false
+      ? sanitizeName(stem)
+      : uuid().replace(/-/g, '');
+    const name = core + '_' + stamp + '.' + ext;
     const path = joinPath(dir, name);
     const content = await fileToBase64(file);
     const endpoint = repoBase(cfg) + '/contents/' + encodePath(path);
