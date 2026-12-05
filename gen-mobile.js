@@ -196,6 +196,9 @@ const structural = `
     max-width: 100%;
     height: 36px;
     padding: 0 32px 0 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     border: 1px solid var(--line-strong);
     border-radius: 999px;
     background-color: var(--bg-elev);
@@ -216,7 +219,8 @@ const structural = `
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
     gap: clamp(10px, 3vw, 18px);
   }
-  .card-meta { height: 34px; padding: 5px 10px; }
+  .card-meta { height: 34px; padding: 7px 10px; }
+  .card-sub { line-height: 20px; }
   .thumb-fallback { font-size: 14px; }
   .card-badge { top: 8px; left: 8px; }
 

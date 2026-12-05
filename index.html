@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <!-- 必须声明视口，否则手机会按 980px 缩放页面，所有文字都会变小 -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <!-- CSP：放行百度统计。nonce 只授权下面带同一 nonce 的内联脚本，避免开放 'unsafe-inline'；
        hm.baidu.com 同时加入 script-src（加载 hm.js）与 connect-src（上报统计数据）。 -->
   <meta http-equiv="Content-Security-Policy"
@@ -14,7 +14,10 @@
   <!-- 提前完成 DNS / TLS 握手，缩短首个 API 请求与图片请求的等待 -->
   <link rel="preconnect" href="https://api.github.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <!-- 缩略图/大图在 CDN 失败时回退到 raw，提前握手省掉一次 DNS+TLS 往返 -->
+  <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin />
+  <link rel="preconnect" href="https://gcore.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="style.css?v=22" />
 
   <!-- ==================== 百度统计访问率 ====================
        统计站点访问量 / 访问率。放在 <head> 中尽早执行，避免漏计跳出访问。
@@ -62,7 +65,7 @@
       <button class="btn btn-icon mobile-only" id="btnMobileMenu" aria-label="更多">
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2"
              stroke-linecap="round">
-          <path d="M4 6h16M4 12h16M4 18h16"/>
+          <path d="M3 5h18M3 12h18M3 19h18"/>
         </svg>
       </button>
 
@@ -70,8 +73,8 @@
       <button class="btn btn-icon mobile-only" id="btnRefreshTop" aria-label="刷新显示">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12a9 9 0 1 1-2.6-6.4"/>
-          <path d="M21 4v6h-6"/>
+          <path d="M22 12a10 10 0 1 1-2.9-7.1"/>
+          <path d="M22 3v7h-7"/>
         </svg>
       </button>
 
@@ -141,7 +144,8 @@
       </span>
       <span class="mobile-dir-wrap">
         <span class="mobile-dir-label" data-i18n="mobile.dirLabel">目录</span>
-        <select class="mobile-dir-select" id="dirSelectMobile" aria-label="文件夹"></select>
+        <button type="button" class="mobile-dir-select" id="dirSelectMobile"
+                aria-label="文件夹" aria-haspopup="listbox">全部</button>
       </span>
     </div>
 
@@ -256,11 +260,9 @@
         <button class="seg" data-size="20" data-i18n="page.size20"></button>
         <button class="seg" data-size="50" data-i18n="page.size50"></button>
       </div>
-      <select class="pager-size-select" id="pageSizeSelectMobile" aria-label="每页条数">
-        <option value="10">10</option>
-        <option value="20">20</option>
-        <option value="50">50</option>
-      </select>
+      <!-- 移动端每页条数：用按钮 + 应用内弹窗代替原生 select，避免系统默认的黑白单选弹框 -->
+      <button type="button" class="pager-size-select" id="pageSizeSelectMobile"
+              aria-label="每页条数" aria-haspopup="dialog">10</button>
     </div>
   </div>
 
@@ -406,7 +408,11 @@
     </div>
 
     <div class="drawer-foot">
-      <button class="btn btn-ghost" id="btnVerify" data-i18n="form.test">测试连接</button>
+      <button class="btn btn-ghost" id="btnVerify">
+        <span id="btnVerifyLabel" data-i18n="form.test">测试连接</span>
+        <!-- 移动端测试后追加绿色通过 / 红色不通过标识，桌面端隐藏 -->
+        <span class="verify-mark" id="verifyMark" hidden aria-hidden="true"></span>
+      </button>
       <span class="spacer"></span>
       <button class="btn btn-ghost" id="btnCancel" data-i18n="form.cancel">取消</button>
       <button class="btn btn-primary" id="btnSaveConfig" data-i18n="form.save">保存</button>
@@ -462,7 +468,7 @@
            stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
     </button>
     <div class="lb-stage" id="lbStage">
-      <img class="lb-img" id="lbImg" alt="" />
+      <img class="lb-img" id="lbImg" alt="" draggable="false" />
       <div class="lb-fallback" id="lbFallback" hidden></div>
     </div>
     <button class="lb-nav lb-next" id="lbNext" data-i18n-title="lb.next" aria-label="Next">
@@ -500,8 +506,11 @@
   <!-- ==================== 轻提示 ==================== -->
   <div class="toast-stack" id="toastStack"></div>
 
+  <!-- 移动端通用下拉：目录 / 每页条数共用一个贴着控件展开的面板，不用系统弹框 -->
+  <div class="ui-dropdown" id="uiDropdown" role="listbox" hidden></div>
+
   <!-- 合并后的单文件脚本：3 个请求变 1 个；defer 让下载不阻塞 HTML 解析，
        且按顺序在 DOM 就绪后执行（web-api → i18n → app 的顺序已保留在包内）。 -->
-  <script src="app.bundle.js?v=8" defer></script>
+  <script src="app.bundle.js?v=19" defer></script>
 </body>
 </html>

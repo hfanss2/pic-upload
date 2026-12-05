@@ -58,7 +58,7 @@ const I18N = {
     'selbar.selectAll': '全选本页',
     'selbar.allSelected': '已全选本页',
     'toast.pageSizeChanged': '每页已设为 {n} 条',
-    'toast.pageSizeReverted': '已保持每页 10 条',
+    'toast.pageSizeReverted': '已取消切换，每页条数保持不变',
     'toast.cacheHit': '这一页已缓存，未重新加载',
 
     'welcome.h1': '先配置你的图床仓库',
@@ -236,7 +236,9 @@ const I18N = {
     'about.clearCacheHint': '清空本地图片缓存、仓库地址与 Token，语言/主题/每页条数等偏好会保留。清空后需重新配置。',
     'about.backupConfig': '导出配置（含 Token）',
     'about.importConfig': '导入配置',
-    'about.sign.pre': '仅供学习交流　数据仅存于此浏览器　by ',
+    'about.sign.line1': '仅供学习交流',
+    'about.sign.line2': '数据仅存于此浏览器',
+    'about.sign.by': 'by ',
     'about.sign.author': '幻凡ss',
     'about.sign.site': 'hfanss.com',
 
@@ -352,7 +354,7 @@ const I18N = {
     'selbar.selectAll': 'Select all',
     'selbar.allSelected': 'All selected',
     'toast.pageSizeChanged': 'Page size set to {n}',
-    'toast.pageSizeReverted': 'Kept 10 per page',
+    'toast.pageSizeReverted': 'Change cancelled, page size unchanged',
     'toast.cacheHit': 'This page was cached, no reload',
 
     'welcome.h1': 'Set up your repository first',
@@ -530,7 +532,9 @@ const I18N = {
     'about.clearCacheHint': 'Removes the cached image list, repository and token from this browser. Language, theme and page size are kept. You will need to reconfigure afterwards.',
     'about.backupConfig': 'Export config (incl. token)',
     'about.importConfig': 'Import config',
-    'about.sign.pre': 'For learning and exchange only · Data stays in this browser · by ',
+    'about.sign.line1': 'For learning and exchange only',
+    'about.sign.line2': 'Data stays in this browser',
+    'about.sign.by': 'by ',
     'about.sign.author': '幻凡ss',
     'about.sign.site': 'hfanss.com',
 

@@ -142,8 +142,11 @@ const el = {
   selLang: $('selLang'),
   selTheme: $('selTheme'),
   verifyBox: $('verifyBox'),
+  verifyMark: $('verifyMark'),
+  btnVerifyLabel: $('btnVerifyLabel'),
   aboutBox: $('aboutBox'),
   aboutSign: $('aboutSign'),
+  aboutDetails: $('aboutDetails'),
   btnVerify: $('btnVerify'),
   btnCancel: $('btnCancel'),
   btnSaveConfig: $('btnSaveConfig'),
@@ -152,9 +155,11 @@ const el = {
 
   ctxMenu: $('ctxMenu'),
   toastStack: $('toastStack'),
+  uiDropdown: $('uiDropdown'),
 
   // 大图预览灯箱
   lightbox: $('lightbox'),
+  lbStage: $('lbStage'),
   lbImg: $('lbImg'),
   lbFallback: $('lbFallback'),
   lbClose: $('lbClose'),
@@ -221,7 +226,7 @@ function toast(message, type = 'info', duration = 2400) {
 
   setTimeout(() => {
     node.classList.add('leaving');
-    setTimeout(() => node.remove(), 220);
+    setTimeout(() => node.remove(), 160);
   }, duration);
 }
 
@@ -279,8 +284,9 @@ function closeModal(result) {
     if (resolve) resolve(result);
   };
 
-  // 动画结束后再真正隐藏；但如果禁用动画（prefers-reduced-motion）也要能收尾
-  const ms = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150;
+  // 动画结束后再真正隐藏；但如果禁用动画（prefers-reduced-motion）也要能收尾。
+  // 80ms 对应缩短后的淡出动画，减少「点确定 → 真正执行」之间的等待。
+  const ms = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 80;
   if (ms === 0) done();
   else setTimeout(done, ms);
 }
@@ -706,11 +712,12 @@ function invalidatePageCache() {
      · 页面条数变化（10 条是 2 行；20/50 条行数更多，此时允许滚动）
    ========================================================================== */
 
-/* 卡片下方的文字区高度（.card-meta：文件名 + 目录/大小两行）。
+/* 卡片下方的文字区高度（.card-meta：目录 / 文件名 / 大小 同一行）。
    这个值写死是有意的 —— 它必须和 CSS 里的实际高度一致，
    否则算出来的 thumb 高会偏，10 张图就会差几像素放不下。
    改 .card-meta 的内边距/行高时必须同步改这里。 */
-const CARD_META_H = 26;   // 卡片下方只剩目录/大小，不再显示文件名
+const CARD_META_H = 26;   // 单行：目录 + 文件名 + 大小，需与 CSS .card-meta 高度一致
+const CARD_META_H_MOBILE = 34; // 移动端字号更大，单行需要更高
 
 let resizeObserver = null;
 let lastCardH = 0;
@@ -786,8 +793,14 @@ function applyGridMetrics() {
   cardH = Math.floor(cardH) - 1;
   cardH = Math.max(minH, cardH);
 
-  const metaH = mobile ? 34 : CARD_META_H;
-  if (cardH === lastCardH && metaH === lastMetaH) return;   // 没变化就别碰 DOM，避免反复重排
+  const metaH = mobile ? CARD_META_H_MOBILE : CARD_META_H;
+  // 列宽可能变了（窗口缩放），文件名要按新宽度重新裁剪
+  fitCardNames();
+  /* 死区：高度只差 1px 时不写 CSS 变量。
+     移动端地址栏收放、软键盘弹出会让 content.clientHeight 抖几像素，
+     每次都改 --card-h 会让 object-fit:contain 的竖版图跟着缩放，
+     视觉上就是「图片在跳」。差值累计超过 2px 才会真正更新。 */
+  if (lastCardH && metaH === lastMetaH && Math.abs(cardH - lastCardH) < 2) return;
   lastCardH = cardH;
   lastMetaH = metaH;
 
@@ -810,6 +823,10 @@ function setupGridResize() {
     if (resizeObserver) resizeObserver.disconnect();
 
     resizeObserver = new ResizeObserver(() => {
+      /* 下拉展开期间不重算卡片高度：见 freezeGridMetrics 的说明。
+         注意这里只拦 ResizeObserver 路径，renderGrid() 的显式重算
+         （换页 / 换每页条数）照常执行，功能不受影响。 */
+      if (ddMetricsFrozen) return;
       /* 直接算一次，再用两层补偿兜住「布局还没更新完」的情况。
          ------------------------------------------------------------------
          为什么要补偿：ResizeObserver 的回调时机是「尺寸变了的通知」，
@@ -835,7 +852,9 @@ function setupGridResize() {
     });
     resizeObserver.observe(el.content);
   } else {
-    window.addEventListener('resize', applyGridMetrics);
+    window.addEventListener('resize', () => {
+      if (!ddMetricsFrozen) applyGridMetrics();
+    });
   }
 }
 
@@ -990,7 +1009,8 @@ function renderPager(visible) {
   el.pageSizeSwitch.querySelectorAll('.seg').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.size) === state.pageSize);
   });
-  if (el.pageSizeSelectMobile) el.pageSizeSelectMobile.value = String(state.pageSize);
+  // 移动端现在是按钮，不是 select：直接改显示文案即可
+  if (el.pageSizeSelectMobile) el.pageSizeSelectMobile.textContent = String(state.pageSize);
 
   // 超过 10 条给个常驻提醒
   const risky = state.pageSize > PAGE_SIZE_RISKY;
@@ -1023,9 +1043,10 @@ async function requestPageSize(size, { ask = true } = {}) {
       cancelText: t('page.confirmCancel')
     });
     if (!ok) {
-      // 还原到默认 10 条（需求：点取消就还原回默认的 10 条）
-      applyPageSize(DEFAULT_PAGE_SIZE);
-      toast(t('toast.pageSizeReverted'), 'info', 2000);
+      // 只把控件显示还原到当前值：不 invalidate 缓存、不 renderGrid，
+      // 因此不会重新拉取 GitHub 列表（少一次访问）。当前每页条数保持不变。
+      renderPager(true);
+      // 用户主动取消，静默还原即可，不再弹提示打扰
       return;
     }
   }
@@ -1036,6 +1057,19 @@ async function requestPageSize(size, { ask = true } = {}) {
   } else {
     toast(t('toast.pageSizeChanged', { n: next }), 'ok', 1600);
   }
+}
+
+/* 移动端每页条数：贴着按钮展开下拉，不用系统弹框也不用模态框。
+   PC 端仍然是底栏里的三个分段按钮，走不到这里。 */
+function choosePageSize() {
+  const items = PAGE_SIZE_OPTIONS.map((n) => ({
+    value: String(n),
+    label: t('page.size' + n),
+    selected: n === state.pageSize
+  }));
+  openDropdown(el.pageSizeSelectMobile, items, (value) => {
+    requestPageSize(Number(value));
+  });
 }
 
 function applyPageSize(size) {
@@ -1079,6 +1113,55 @@ function measureTextWidth(text, refEl) {
   measureNode.style.letterSpacing = cs.letterSpacing;
   measureNode.textContent = text;
   return measureNode.getBoundingClientRect().width;
+}
+
+/* 文件名过长时把省略号放在中间，保留开头和结尾更好辨认。 */
+function ellipsizeMiddle(text, maxChars) {
+  const s = String(text || '');
+  if (s.length <= maxChars) return s;
+  if (maxChars <= 1) return '…';
+  const head = Math.ceil((maxChars - 1) / 2);
+  const tail = Math.floor((maxChars - 1) / 2);
+  return s.slice(0, head) + '…' + s.slice(-tail);
+}
+
+/* 按实际像素宽度裁剪卡片文件名（中间省略）。文件名夹在目录和大小之间，
+   由 flex 自动分配剩余宽度；CSS 的 text-overflow 只能省略尾部，
+   这里用二分查找出当前可用宽度下能放下的最大字符数。 */
+function fitCardNames() {
+  if (!el.grid) return;
+  el.grid.querySelectorAll('.card-sub .fname').forEach((node) => {
+    const max = node.clientWidth;
+    if (!max) return;
+
+    // 记下完整文件名（首次或切页重建后）
+    if (node.dataset.full === undefined) node.dataset.full = node.textContent;
+    const full = node.dataset.full;
+
+    /* 宽度没变且已经按这个宽度裁过 → 直接跳过。
+       ResizeObserver 的一次尺寸变化会连算 3 次（同步 + rAF + 90ms 兜底），
+       没有这个判断就会对每张卡片重复跑一遍二分查找（每张约 log2(N) 次
+       getBoundingClientRect，强制同步布局）。缓存后只在真正变宽时才重测。 */
+    if (Number(node.dataset.fitW || 0) === max) return;
+    node.dataset.fitW = String(max);
+
+    node.textContent = full;
+    if (measureTextWidth(full, node) <= max) return;
+
+    let lo = 1;
+    let hi = full.length;
+    let best = 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (measureTextWidth(ellipsizeMiddle(full, mid), node) <= max) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    node.textContent = ellipsizeMiddle(full, best);
+  });
 }
 
 /* 所有会随语言变宽度的按钮：id → i18n key（取英文文案来定宽） */
@@ -1258,7 +1341,8 @@ function cardHtml(img) {
       <div class="card-meta">
         <div class="card-sub">
           <span class="dir">${escapeHtml(relDir || t('filter.root'))}</span>
-          <span>${fmtSize(img.size)}</span>
+          <span class="fname" title="${escapeHtml(img.name)}">${escapeHtml(img.name)}</span>
+          <span class="size">${fmtSize(img.size)}</span>
         </div>
       </div>
     </article>`;
@@ -1292,7 +1376,8 @@ function cardHtml(img) {
 let imgObserver = null;
 
 // 同时最多几个图片请求在飞（懒加载队列）
-const MAX_PARALLEL_LOADS = 6;
+/* 并行加载数：HTTP/2 下 8 路比 6 路更快铺满首屏，又不至于撑爆 CDN 限流 */
+const MAX_PARALLEL_LOADS = 8;
 
 const loadQueue = [];
 let loading = 0;
@@ -1349,6 +1434,8 @@ function paintThumbColor(img) {
 
   const probe = new Image();
   probe.crossOrigin = 'anonymous';
+  // 取色只是锦上添花，低优先级发请求，不跟缩略图主图抢带宽
+  if ('fetchPriority' in probe) probe.fetchPriority = 'low';
   probe.onload = () => {
     let color = '';
     try {
@@ -1490,6 +1577,8 @@ function bindGridEvents() {
   el.grid.dataset.bound = '1';
 
   el.grid.addEventListener('click', async (e) => {
+    /* 刚关闭灯箱时，这一次点击只是用来关预览的，不要再打开新预览或触发卡片按钮 */
+    if (Date.now() - lbJustClosedAt < 350) return;
     const card = e.target.closest('.card');
     if (!card) return;
     const path = card.dataset.path;
@@ -1557,6 +1646,119 @@ function renderStatusTarget() {
   }
 }
 
+/* --------------------------------------------------------------------------
+   移动端通用下拉（目录 / 每页条数）
+   --------------------------------------------------------------------------
+   不用原生 <select>：各平台系统弹框长得不一样、也没法跟主题走。
+   这里只做一个贴着触发控件展开的小面板，视觉上跟应用里的圆角控件统一。
+   -------------------------------------------------------------------------- */
+const DD_CHECK = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+
+let ddOnSelect = null;
+let ddTrigger = null;
+let ddOutsideHandler = null;
+
+/* 下拉展开期间冻结网格高度重算。
+   移动端点按钮常伴随视觉视口/浏览器工具栏的收放，.content 的高度会
+   抖 1~2px；ResizeObserver 的「同步 + rAF + 90ms」三次补偿会连续写入
+   不同的 --card-h，object-fit:contain 的竖版图就跟着一伸一缩，
+   看起来就是图片在跳。展开期间不重算，收起后布局稳定了再补算一次。 */
+let ddMetricsFrozen = false;
+let ddResumeTimer = null;
+
+function freezeGridMetrics() {
+  ddMetricsFrozen = true;
+  if (ddResumeTimer) { clearTimeout(ddResumeTimer); ddResumeTimer = null; }
+}
+
+function resumeGridMetrics() {
+  if (ddResumeTimer) clearTimeout(ddResumeTimer);
+  ddResumeTimer = setTimeout(() => {
+    ddResumeTimer = null;
+    ddMetricsFrozen = false;
+    requestAnimationFrame(applyGridMetrics);
+  }, 120);
+}
+
+function closeDropdown() {
+  if (ddOutsideHandler) {
+    document.removeEventListener('pointerdown', ddOutsideHandler, true);
+    ddOutsideHandler = null;
+  }
+  ddOnSelect = null;
+  ddTrigger = null;
+  resumeGridMetrics();
+  if (!el.uiDropdown || el.uiDropdown.hidden) return;
+  el.uiDropdown.hidden = true;
+  el.uiDropdown.innerHTML = '';
+}
+
+function positionDropdown(trigger) {
+  const box = el.uiDropdown;
+  if (!box || box.hidden) return;
+  const r = trigger.getBoundingClientRect();
+  const gap = 6;
+  const edge = 10;
+  const w = box.offsetWidth;
+  const h = box.offsetHeight;
+
+  let left = r.right - w;
+  left = Math.min(Math.max(edge, left), Math.max(edge, window.innerWidth - w - edge));
+  let top = r.bottom + gap;
+  if (top + h > window.innerHeight - edge) {
+    top = Math.max(edge, r.top - h - gap);
+  }
+  box.style.left = Math.round(left) + 'px';
+  box.style.top = Math.round(top) + 'px';
+}
+
+function openDropdown(trigger, items, onSelect) {
+  if (!el.uiDropdown || !trigger) return;
+  // 再点一次同一个触发按钮就收起，跟原生下拉的开关手感一致
+  if (!el.uiDropdown.hidden && ddTrigger === trigger) {
+    closeDropdown();
+    return;
+  }
+  closeDropdown();
+
+  ddTrigger = trigger;
+  ddOnSelect = onSelect;
+  el.uiDropdown.innerHTML = items.map((item) => {
+    const selected = Boolean(item.selected);
+    return (
+      '<button type="button" class="ui-dropdown-item' + (selected ? ' selected' : '') + '"' +
+      ' data-value="' + escapeHtml(String(item.value)) + '"' +
+      ' role="option" aria-selected="' + (selected ? 'true' : 'false') + '">' +
+      '<span>' + escapeHtml(item.label) + '</span>' +
+      '<span class="ui-dropdown-check" aria-hidden="true">' + (selected ? DD_CHECK : '') + '</span>' +
+      '</button>'
+    );
+  }).join('');
+  freezeGridMetrics();
+  el.uiDropdown.hidden = false;
+  positionDropdown(trigger);
+
+  /* 移动端点按钮会让它获得焦点，部分浏览器会顺带把页面/内容区滚动一点，
+     图片区域看起来也像「跳了一下」。面板已定位好，立刻清掉焦点，
+     不影响点击结果，也不影响键盘 Tab 到别的控件。 */
+  try { trigger.blur(); } catch (_) { /* 不支持就跳过 */ }
+
+  ddOutsideHandler = (e) => {
+    if (!el.uiDropdown.contains(e.target) && !trigger.contains(e.target)) closeDropdown();
+  };
+  document.addEventListener('pointerdown', ddOutsideHandler, true);
+
+  el.uiDropdown.querySelectorAll('.ui-dropdown-item').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const value = btn.dataset.value;
+      const cb = ddOnSelect;
+      closeDropdown();
+      if (cb) cb(value);
+    });
+  });
+}
+
 /* 目录筛选 chips */
 function renderFilterChips() {
   const chips = state.chips;
@@ -1573,11 +1775,14 @@ function renderFilterChips() {
   el.dirFilter.innerHTML = html;
 
   if (el.dirSelectMobile) {
-    const options = [`<option value="">${escapeHtml(t('filter.all'))}</option>`].concat(
-      chips.map((c) => `<option value="${escapeHtml(c.dir)}">${escapeHtml(c.label)}</option>`)
+    // 选项数据挂在按钮上，点开时直接喂给通用下拉
+    const items = [{ value: '', label: t('filter.all') }].concat(
+      chips.map((c) => ({ value: c.dir, label: c.label }))
     );
-    el.dirSelectMobile.innerHTML = options.join('');
-    el.dirSelectMobile.value = state.activeDir || '';
+    el.dirSelectMobile._items = items;
+    const current = state.activeDir || '';
+    const active = items.find((i) => i.value === current) || items[0];
+    el.dirSelectMobile.textContent = active.label;
   }
 }
 
@@ -1882,13 +2087,37 @@ function openDrawer() {
   // 抽屉里的按钮（测试连接 / 取消 / 保存 / 关于里的三个）也要锁宽。
   // 这时候才第一次可见 —— 隐藏状态下量出来是 0，必须在 open 之后补一次。
   requestAnimationFrame(() => lockButtonWidths());
-  setTimeout(() => el.inpRepo.focus(), 80);
+
+  // 不再自动聚焦仓库输入框：移动端会把键盘顶起来盖住表单，
+  // 桌面端也不该让光标抢到输入框里。顺手把之前的焦点（比如搜索框）清掉。
+  if (document.activeElement && document.activeElement !== document.body) {
+    try { document.activeElement.blur(); } catch (_) {}
+  }
 }
 
 function closeDrawer() {
   el.drawer.hidden = true;
   el.drawerMask.hidden = true;
   el.verifyBox.hidden = true;
+  setVerifyMark(null);
+}
+
+/* 展开「关于本软件」后，把抽屉内容区滚到折叠标题顶部，
+   这样标题在最上面、下面的内容能整段露出来，不用用户自己往下拖。 */
+function revealAboutPanel() {
+  const body = el.drawer && el.drawer.querySelector('.drawer-body');
+  const box = el.aboutDetails || $('aboutDetails');
+  if (!body || !box || !box.open) return;
+
+  requestAnimationFrame(() => {
+    const delta = box.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try {
+      body.scrollTo({ top: Math.max(0, delta - 8), behavior: reduce ? 'auto' : 'smooth' });
+    } catch (_) {
+      body.scrollTop = Math.max(0, delta - 8);
+    }
+  });
 }
 
 /* 把 "https://github.com/user/repo" 这类输入解析成 owner/repo */
@@ -1952,15 +2181,18 @@ async function onVerify() {
 
   if (!owner || !repo) {
     showVerify(false, t('verify.needRepo'));
+    setVerifyMark(false);
     return;
   }
   if (!token && !(state.config && state.config.hasToken)) {
     showVerify(false, t('verify.needToken'));
+    setVerifyMark(false);
     return;
   }
 
   el.btnVerify.disabled = true;
-  el.btnVerify.textContent = t('form.testing');
+  setVerifyLabel(t('form.testing'));
+  setVerifyMark(null);
   showVerify(null, t('verify.connecting'));
 
   try {
@@ -1972,14 +2204,41 @@ async function onVerify() {
       privacy,
       size: fmtSize((info.sizeKB || 0) * 1024)
     }));
+    setVerifyMark(true);
     setStatusKey('status.connOk', { name: info.fullName });
   } catch (err) {
     showVerify(false, escapeHtml(err.message || t('verify.fail')));
+    setVerifyMark(false);
     setStatusKey('status.connFail');
   } finally {
     el.btnVerify.disabled = false;
-    el.btnVerify.textContent = t('form.test');
+    setVerifyLabel(t('form.test'));
   }
+}
+
+/* 只改按钮里的文案 span，别用 btnVerify.textContent —— 那会把状态标识一起冲掉 */
+function setVerifyLabel(text) {
+  const label = el.btnVerifyLabel || $('btnVerifyLabel');
+  if (label) label.textContent = text;
+  else if (el.btnVerify) el.btnVerify.textContent = text;
+}
+
+/* 移动端在「测试连接」后面显示 ✓ / ✕；桌面端由 CSS 隐藏。
+   ok=null 表示测试中，清掉上一次的标识。 */
+function setVerifyMark(ok) {
+  const mark = el.verifyMark || $('verifyMark');
+  if (!mark) return;
+  if (ok === null || ok === undefined) {
+    mark.hidden = true;
+    mark.innerHTML = '';
+    mark.className = 'verify-mark';
+    return;
+  }
+  mark.hidden = false;
+  mark.className = 'verify-mark ' + (ok ? 'ok' : 'err');
+  mark.innerHTML = ok
+    ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
 }
 
 function showVerify(ok, html) {
@@ -2183,6 +2442,24 @@ function hideContextMenu() {
    ========================================================================== */
 let lightboxIndex = -1;
 let lbTimer = null;
+/* 关闭灯箱后的极短时间内忽略网格点击：移动端合成 click 会晚于灯箱消失，
+   否则「点屏幕关闭」的那一下会落到下面的卡片按钮上，误触发复制/删除等。 */
+let lbJustClosedAt = 0;
+
+/* 大图缩放：PC 滚轮 / 移动端双指捏合共用这一份状态。
+   最小 1 倍（适应屏幕），最大 5 倍，防止无限放大把浏览器拖卡。 */
+const LB_ZOOM_MIN = 1;
+const LB_ZOOM_MAX = 5;
+let lbZoom = 1;
+let lbPinchDist = 0;
+let lbPinchZoom = 1;
+let lbPinching = false;
+let lbIgnoreClick = false;
+
+function setLbZoom(next) {
+  lbZoom = Math.min(LB_ZOOM_MAX, Math.max(LB_ZOOM_MIN, next));
+  if (el.lbImg) el.lbImg.style.transform = 'scale(' + lbZoom + ')';
+}
 
 function clearLbTimer() {
   if (lbTimer) { clearTimeout(lbTimer); lbTimer = null; }
@@ -2202,6 +2479,8 @@ function renderLightbox() {
   if (!img) { closeLightbox(); return; }
 
   clearLbTimer();
+  // 换图（首次打开 / 上一张 / 下一张）都回到原始比例
+  setLbZoom(1);
 
   const showFail = () => {
     el.lbImg.style.display = 'none';
@@ -2256,13 +2535,21 @@ function openLightbox(img) {
 
 function closeLightbox() {
   if (!el.lightbox || el.lightbox.hidden) return;
+  lbJustClosedAt = Date.now();
   el.lightbox.hidden = true;
   document.body.style.overflow = '';
   el.lbImg.onload = null;
   el.lbImg.onerror = null;
   clearLbTimer();
+  setLbZoom(1);
+  lbPinching = false;
+  lbIgnoreClick = false;
+  if (el.lbStage) el.lbStage.classList.remove('pinching');
   el.lbImg.removeAttribute('src');
   lightboxIndex = -1;
+  /* 移动端快速点开再点关容易被识别成双击，清掉遗留的文本选中 */
+  const sel = window.getSelection && window.getSelection();
+  if (sel && !sel.isCollapsed) sel.removeAllRanges();
 }
 
 function stepLightbox(delta) {
@@ -2302,9 +2589,64 @@ function setupLightbox() {
       }
     });
   }
-  /* 点图片本身关闭；留白/遮罩区域点击无效（关闭用右上角 × 或 Esc） */
+  /* PC：滚轮缩放。向上放大、向下缩小，停在 1~5 倍之间。
+     弹窗打开时不要抢它的滚轮（比如清空缓存的确认框）。 */
+  el.lightbox.addEventListener('wheel', (e) => {
+    if (!isLightboxOpen() || isModalOpen()) return;
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    setLbZoom(lbZoom * Math.exp(-dy * 0.0015));
+  }, { passive: false });
+
+  /* 移动端：双指捏合缩放。
+     touch-action:none 已经交给脚本处理，这里只认两指；单指点击仍然关闭。 */
+  const pinchDistance = (e) => {
+    const a = e.touches[0];
+    const b = e.touches[1];
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  };
+
+  el.lightbox.addEventListener('touchstart', (e) => {
+    if (!isLightboxOpen() || isModalOpen() || e.touches.length !== 2) return;
+    lbPinchDist = pinchDistance(e);
+    lbPinchZoom = lbZoom;
+    lbPinching = true;
+    if (el.lbStage) el.lbStage.classList.add('pinching');
+    e.preventDefault();
+  }, { passive: false });
+
+  el.lightbox.addEventListener('touchmove', (e) => {
+    if (!lbPinching || e.touches.length !== 2) return;
+    e.preventDefault();
+    const dist = pinchDistance(e);
+    if (lbPinchDist > 0) setLbZoom(lbPinchZoom * (dist / lbPinchDist));
+    // 捏合结束后浏览器可能补发 click，这里标记为「不是关闭操作」
+    lbIgnoreClick = true;
+  }, { passive: false });
+
+  const endPinch = (e) => {
+    if (!lbPinching || e.touches.length >= 2) return;
+    lbPinching = false;
+    if (el.lbStage) el.lbStage.classList.remove('pinching');
+    // 留一小段时间吃掉 touchend 后的 click，之后点击照常关闭
+    setTimeout(() => { lbIgnoreClick = false; }, 300);
+  };
+  el.lightbox.addEventListener('touchend', endPinch);
+  el.lightbox.addEventListener('touchcancel', endPinch);
+
+  /* 点灯箱任意位置（图片、留白、遮罩）都关闭，不再要求精准点到图片。
+     例外：关闭/上一张/下一张/复制/打开/删除这些功能按钮交给它们自己的处理器，
+     这里跳过，避免点按钮时顺手把灯箱也关了。
+     捏合产生的 click 会被上面的标记吃掉，不会误关。 */
   el.lightbox.addEventListener('click', (e) => {
-    if (e.target === el.lbImg) closeLightbox();
+    if (lbIgnoreClick) {
+      lbIgnoreClick = false;
+      return;
+    }
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeLightbox();
   });
 }
 
@@ -2423,9 +2765,21 @@ function renderSignature() {
 
   box.replaceChildren();
 
-  const pre = document.createElement('span');
-  pre.textContent = t('about.sign.pre');
-  box.appendChild(pre);
+  /* 两行：第一行「仅供学习交流　数据仅存于此浏览器」，第二行「by 幻凡ss（hfanss.com）」 */
+  const appendLine = (text, cls) => {
+    const line = document.createElement('span');
+    line.className = 'sign-line' + (cls ? ' ' + cls : '');
+    line.textContent = text;
+    box.appendChild(line);
+    return line;
+  };
+
+  appendLine(t('about.sign.line1') + '　' + t('about.sign.line2'));
+
+  const byLine = appendLine('', 'sign-line-by');
+  const by = document.createElement('span');
+  by.textContent = t('about.sign.by');
+  byLine.appendChild(by);
 
   /* 作者名 + 括号里的网址，两处都能点。
      用 button 语义的 <a href> 但阻止默认跳转，统一走 openExternal。 */
@@ -2434,22 +2788,22 @@ function renderSignature() {
   author.href = SITE;
   author.textContent = t('about.sign.author');
   author.title = SITE;
-  box.appendChild(author);
+  byLine.appendChild(author);
 
   const open = document.createElement('span');
-  open.textContent = ' (';
-  box.appendChild(open);
+  open.textContent = '（';
+  byLine.appendChild(open);
 
   const site = document.createElement('a');
   site.className = 'sign-link';
   site.href = SITE;
   site.textContent = t('about.sign.site');
   site.title = SITE;
-  box.appendChild(site);
+  byLine.appendChild(site);
 
   const close = document.createElement('span');
-  close.textContent = ')';
-  box.appendChild(close);
+  close.textContent = '）';
+  byLine.appendChild(close);
 
   for (const a of [author, site]) {
     a.addEventListener('click', (e) => {
@@ -2701,10 +3055,19 @@ function setupEvents() {
 
   // 移动端：文件夹下拉与桌面端 chips 共用同一筛选状态
   if (el.dirSelectMobile) {
-    el.dirSelectMobile.addEventListener('change', () => {
-      state.activeDir = el.dirSelectMobile.value || '';
-      state.page = 1;
-      applyFilter();
+    el.dirSelectMobile.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const current = state.activeDir || '';
+      const items = (el.dirSelectMobile._items || []).map((i) => ({
+        value: i.value,
+        label: i.label,
+        selected: i.value === current
+      }));
+      openDropdown(el.dirSelectMobile, items, (value) => {
+        state.activeDir = value || '';
+        state.page = 1;
+        applyFilter();
+      });
     });
   }
 
@@ -2718,12 +3081,9 @@ function setupEvents() {
     await requestPageSize(Number(btn.dataset.size));
   });
 
-  // 移动端：每页条数下拉（取消确认时会回退到 10，renderPager 会同步回来）
+  // 移动端：每页条数按钮 → 应用内选项弹窗（取消时 renderPager 会把文案还原）
   if (el.pageSizeSelectMobile) {
-    el.pageSizeSelectMobile.addEventListener('change', async () => {
-      await requestPageSize(Number(el.pageSizeSelectMobile.value));
-      el.pageSizeSelectMobile.value = String(state.pageSize);
-    });
+    el.pageSizeSelectMobile.addEventListener('click', choosePageSize);
   }
 
   // 选中操作
@@ -2739,8 +3099,21 @@ function setupEvents() {
   if (el.btnImportConfig) el.btnImportConfig.addEventListener('click', onImportConfig);
 
   // 抽屉
+  // 通用下拉：滚动页面或按 Esc 时收起；下拉自己滚动不算
+  window.addEventListener('resize', closeDropdown);
+  document.addEventListener('scroll', (e) => {
+    if (el.uiDropdown && el.uiDropdown.contains(e.target)) return;
+    closeDropdown();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDropdown();
+  }, true);
+
   el.drawerClose.addEventListener('click', closeDrawer);
   el.drawerMask.addEventListener('click', closeDrawer);
+  if (el.aboutDetails) {
+    el.aboutDetails.addEventListener('toggle', revealAboutPanel);
+  }
   el.btnCancel.addEventListener('click', closeDrawer);
   el.btnVerify.addEventListener('click', onVerify);
   el.btnSaveConfig.addEventListener('click', onSaveConfig);
@@ -2947,14 +3320,21 @@ async function bootstrap() {
      等首次 renderGrid 时 applyGridMetrics() 会算出具体高度。 */
   setupGridResize();
 
-  // 1) 读配置（语言 / 主题必须最先落地，避免闪一下中文再变英文）
-  try {
-    state.config = await window.api.getConfig();
+  /* 1) 配置与缓存都是本地读取，两项并行发起，省掉一次 IPC 往返。
+        用 allSettled 让任一项失败都不影响另一项的处理（沿用原来各自的兜底）。 */
+  const [configRes, cacheRes] = await Promise.all([
+    window.api.getConfig().then((v) => ({ ok: true, v }), (err) => ({ ok: false, err })),
+    window.api.getCache().then((v) => ({ ok: true, v }), (err) => ({ ok: false, err }))
+  ]);
+
+  // 配置决定语言 / 主题，必须先落地，避免闪一下中文再变英文
+  if (configRes.ok) {
+    state.config = configRes.v;
     state.pageSize = normalizePageSize(state.config.pageSize);
     window.__lang = state.config.language === 'en' ? 'en' : 'zh';
     applyTheme(state.config.theme || 'light');
-  } catch (err) {
-    toast(t('toast.configReadFail', { msg: err.message }), 'err');
+  } else {
+    toast(t('toast.configReadFail', { msg: configRes.err.message }), 'err');
     state.config = { owner: '', repo: '' };
     window.__lang = 'zh';
     state.pageSize = DEFAULT_PAGE_SIZE;
@@ -2965,8 +3345,8 @@ async function bootstrap() {
   renderAbout();
 
   // 2) 立刻渲染本地缓存 —— 不等网络
-  try {
-    const cache = await window.api.getCache();
+  if (cacheRes.ok) {
+    const cache = cacheRes.v;
     state.images = window.api.sortImages(cache.images);
     state.lastSyncAt = cache.syncedAt || null;
     bumpDataVersion();
@@ -2976,7 +3356,7 @@ async function bootstrap() {
     if (state.images.length > 0) {
       setStatusKey('status.cacheLoaded', { n: state.images.length });
     }
-  } catch (_) {
+  } else {
     state.images = [];
     bumpDataVersion();
     applyFilter();
