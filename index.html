@@ -4,8 +4,10 @@
   <meta charset="UTF-8" />
   <!-- 必须声明视口，否则手机会按 980px 缩放页面，所有文字都会变小 -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- CSP：放行百度统计。nonce 只授权下面带同一 nonce 的内联脚本，避免开放 'unsafe-inline'；
+       hm.baidu.com 同时加入 script-src（加载 hm.js）与 connect-src（上报统计数据）。 -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://api.github.com https://cdn.jsdelivr.net https://raw.githubusercontent.com" />
+        content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-gitx-baidu-hm-v1' https://hm.baidu.com; connect-src 'self' https://api.github.com https://cdn.jsdelivr.net https://raw.githubusercontent.com https://hm.baidu.com" />
   <title>GitX 图床</title>
   <!-- 内联 favicon：避免浏览器额外请求 /favicon.ico 产生一次 404 往返 -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232b6cb0'/%3E%3Cpath d='M12 19V6M6.5 11.5 12 6l5.5 5.5M5 20h14' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
@@ -13,6 +15,22 @@
   <link rel="preconnect" href="https://api.github.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="style.css?v=8" />
+
+  <!-- ==================== 百度统计访问率 ====================
+       统计站点访问量 / 访问率。放在 <head> 中尽早执行，避免漏计跳出访问。
+       nonce 必须与上面 CSP 的 script-src 中的值一致，否则内联脚本会被浏览器拦截。 -->
+  <script nonce="gitx-baidu-hm-v1">
+    // _hmt 是百度统计的全局命令队列：hm.js 尚未加载完时，先由它暂存调用，加载后再顺序执行
+    var _hmt = _hmt || [];
+    (function() {
+      // 动态创建 script 标签加载百度统计脚本（异步，不阻塞页面解析）
+      var hm = document.createElement("script");
+      hm.src = "https://hm.baidu.com/hm.js?bdd70fdaff0d8441546e48be3b5197a0"; // 站点统计 ID
+      // 插到页面中第一个 <script> 之前，保证统计代码最先注册
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+  </script>
 </head>
 <body>
 
